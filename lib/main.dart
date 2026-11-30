@@ -10,10 +10,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:url_launcher/url_launcher.dart';
+import 'arka_plan_servis.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await BildirimYoneticisi.baslat();
+  await arkaPlanBildirimServisiniBaslat();
   runApp(const BalsuyuServisApp());
 }
 
@@ -22,19 +24,34 @@ class BildirimYoneticisi {
       FlutterLocalNotificationsPlugin();
   static bool _hazir = false;
 
-  static Future<void> baslat() async {
+  static Future<void> baslat({bool izinIste = true}) async {
     if (kIsWeb) return;
     try {
-      tz_data.initializeTimeZones();
-      tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-      const initSettings = InitializationSettings(android: androidInit);
-      await _plugin.initialize(initSettings);
-      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-      await androidImpl?.requestNotificationsPermission();
-      _hazir = true;
+      if (!_hazir) {
+        tz_data.initializeTimeZones();
+        tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
+        const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+        const initSettings = InitializationSettings(android: androidInit);
+        await _plugin.initialize(initSettings);
+        _hazir = true;
+      }
+      if (izinIste) {
+        final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        await androidImpl?.requestNotificationsPermission();
+        await androidImpl?.requestExactAlarmsPermission();
+      }
     } catch (_) {}
+  }
+
+  static Future<int> bekleyenBildirimSayisi() async {
+    if (kIsWeb || !_hazir) return 0;
+    try {
+      final list = await _plugin.pendingNotificationRequests();
+      return list.length;
+    } catch (_) {
+      return 0;
+    }
   }
 
   static Future<void> anlikBildirimGoster(
@@ -190,21 +207,16 @@ class BildirimYoneticisi {
         priority: Priority.high,
         playSound: true,
         enableVibration: true,
+        visibility: NotificationVisibility.public,
+        category: AndroidNotificationCategory.alarm,
       ),
     );
-    try {
-      await _plugin.zonedSchedule(
-        id,
-        baslik,
-        icerik,
-        hedef,
-        detay,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-      );
-    } catch (_) {
+    final modlar = <AndroidScheduleMode>[
+      AndroidScheduleMode.alarmClock,
+      AndroidScheduleMode.exactAllowWhileIdle,
+      AndroidScheduleMode.inexactAllowWhileIdle,
+    ];
+    for (final mod in modlar) {
       try {
         await _plugin.zonedSchedule(
           id,
@@ -212,18 +224,20 @@ class BildirimYoneticisi {
           icerik,
           hedef,
           detay,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          androidScheduleMode: mod,
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime,
           matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
         );
+        return;
       } catch (_) {}
     }
   }
 
   static Future<void> ogrenciBildirimleriniPlanla(
-    Map<String, dynamic> saatAyarlari,
-  ) async {
+    Map<String, dynamic> saatAyarlari, {
+    bool zorla = false,
+  }) async {
     if (kIsWeb || !_hazir) return;
     final bSabah = (saatAyarlari['bildirimSabah'] ?? '07:00').toString();
     final bPzt = (saatAyarlari['bildirimPztAksam'] ?? '17:00').toString();
@@ -231,9 +245,14 @@ class BildirimYoneticisi {
     final bDiger = (saatAyarlari['bildirimDigerAksam'] ?? '15:20').toString();
     final bInis = (saatAyarlari['bildirimAksamInis'] ?? '18:00').toString();
 
-    final imza = '$bSabah|$bPzt|$bSali|$bDiger|$bInis';
+    final imza = 'v2|$bSabah|$bPzt|$bSali|$bDiger|$bInis';
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getString('balsuyu_ogr_bildirim_imza') == imza) return;
+    if (!zorla && prefs.getString('balsuyu_ogr_bildirim_imza') == imza) {
+      final mevcut = await _plugin.pendingNotificationRequests();
+      final ogrAlarmSayisi =
+          mevcut.where((r) => r.id >= 101 && r.id <= 125).length;
+      if (ogrAlarmSayisi >= 15) return;
+    }
 
     await ogrenciBildirimIptal(temizleImza: false);
 
@@ -246,7 +265,7 @@ class BildirimYoneticisi {
         7,
         0,
         '🚌 Sabah Servis Doğrulaması',
-        'Serviste olduğunuzu doğrulamanız gerekmektedir. Lütfen uygulamadan Bindim (NFC) butonuna basınız.',
+        'Serviste olduğunuzu doğrulamanız gerekmektedir. Lütfen uygulamadan Bindim butonuna basınız.',
       );
     }
 
@@ -258,7 +277,7 @@ class BildirimYoneticisi {
       17,
       0,
       '🚌 Akşam Servis Doğrulaması',
-      'Akşam servisinde olduğunuzu doğrulamanız gerekmektedir. Lütfen Bindim (NFC) butonuna basınız.',
+      'Akşam servisinde olduğunuzu doğrulamanız gerekmektedir. Lütfen Bindim butonuna basınız.',
     );
     await _haftalikPlanla(
       112,
@@ -267,7 +286,7 @@ class BildirimYoneticisi {
       16,
       0,
       '🚌 Akşam Servis Doğrulaması',
-      'Akşam servisinde olduğunuzu doğrulamanız gerekmektedir. Lütfen Bindim (NFC) butonuna basınız.',
+      'Akşam servisinde olduğunuzu doğrulamanız gerekmektedir. Lütfen Bindim butonuna basınız.',
     );
     for (int gun = DateTime.wednesday; gun <= DateTime.friday; gun++) {
       await _haftalikPlanla(
@@ -277,7 +296,7 @@ class BildirimYoneticisi {
         15,
         20,
         '🚌 Akşam Servis Doğrulaması',
-        'Akşam servisinde olduğunuzu doğrulamanız gerekmektedir. Lütfen Bindim (NFC) butonuna basınız.',
+        'Akşam servisinde olduğunuzu doğrulamanız gerekmektedir. Lütfen Bindim butonuna basınız.',
       );
     }
 
@@ -290,7 +309,7 @@ class BildirimYoneticisi {
         18,
         0,
         '🏠 Servisten İndiniz mi?',
-        'Servisten indiniz mi? Köy durağınızda indiyseniz lütfen İndim (NFC) butonuna basarak onaylayınız.',
+        'Servisten indiniz mi? Köy durağınızda indiyseniz lütfen İndim butonuna basarak onaylayınız.',
       );
     }
 
@@ -335,9 +354,14 @@ class BildirimYoneticisi {
     if (gunKucuk.contains('cuma')) gunler.add(DateTime.friday);
     if (gunler.isEmpty) return;
 
-    final imza = '${gunler.join(",")}|$bNobet|$okulSaat';
+    final imza = 'v2|${gunler.join(",")}|$bNobet|$okulSaat';
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getString('balsuyu_nobet_bildirim_imza') == imza) return;
+    if (prefs.getString('balsuyu_nobet_bildirim_imza') == imza) {
+      final mevcut = await _plugin.pendingNotificationRequests();
+      final nobetAlarmSayisi =
+          mevcut.where((r) => r.id >= 201 && r.id <= 205).length;
+      if (nobetAlarmSayisi >= gunler.length) return;
+    }
 
     await nobetciBildirimIptal(temizleImza: false);
     for (final g in gunler) {
@@ -1143,6 +1167,10 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
     });
     BildirimYoneticisi.duyuruKontrolEtVeBildir(yeniDuyuruMap);
     if (girisYapanOgrenci != null) {
+      SharedPreferences.getInstance().then((prefs) {
+        prefs.setString('balsuyu_aktif_rol', 'ogrenci');
+        prefs.setString('balsuyu_ogr_plaka', girisYapanOgrenci!.plaka);
+      });
       BildirimYoneticisi.soforUyariKontrolEtVeBildir(
         girisYapanOgrenci!.plaka,
         yeniSrvDurum,
@@ -1243,6 +1271,10 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
   Future<void> ogrenciCikisYap() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('balsuyu_ogr_token');
+    await prefs.remove('balsuyu_ogr_plaka');
+    if (prefs.getString('balsuyu_aktif_rol') == 'ogrenci') {
+      await prefs.remove('balsuyu_aktif_rol');
+    }
     await BildirimYoneticisi.ogrenciBildirimIptal();
     if (!mounted) return;
     setState(() {
@@ -1932,6 +1964,40 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
                                 ),
                               ],
                             ),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.notifications_active_outlined,
+                              color: Colors.amberAccent,
+                              size: 18,
+                            ),
+                            tooltip: 'Bildirimleri Kontrol Et / Test',
+                            onPressed: () async {
+                              await BildirimYoneticisi.baslat(izinIste: true);
+                              await BildirimYoneticisi
+                                  .ogrenciBildirimleriniPlanla(
+                                saatAyarlari,
+                                zorla: true,
+                              );
+                              await arkaPlanBildirimServisiniBaslat();
+                              final sayi = await BildirimYoneticisi
+                                  .bekleyenBildirimSayisi();
+                              await BildirimYoneticisi.anlikBildirimGoster(
+                                9099,
+                                '🔔 Bildirimler Aktif (Balsuyu MTAL)',
+                                'Sabah ve akşam servis hatırlatmaları ($sayi alarm) ve kapalıyken arka plan duyuru kontrolü hazır!',
+                              );
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: Colors.teal.shade800,
+                                  duration: const Duration(seconds: 4),
+                                  content: Text(
+                                    '🔔 $sayi sabah/akşam alarmı kuruldu ve test bildirimi gönderildi! (Kapalıyken düşmesi için telefon Pil ayarından uygulamayı "Kısıtlama Yok" yapabilirsiniz.)',
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                           IconButton(
                             icon: const Icon(Icons.refresh,
@@ -4306,6 +4372,22 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   Map<String, dynamic>? duyuru;
   List<Map<String, dynamic>> guvenlikUyarilari = [];
   int kuyrukSayisi = 0;
+  bool sunucuTopluDestekli = false;
+  final List<Map<String, dynamic>> _bekleyenTopluKayitlar = [];
+  final Map<String, Map<String, dynamic>> _yerelAdimOnbellek = {};
+  Timer? _topluGonderTimer;
+  bool _topluGonderiliyor = false;
+  DateTime? _sonHizliDokunus;
+
+  bool get _hizliIslemAktif {
+    if (_bekleyenTopluKayitlar.isNotEmpty || _topluGonderiliyor) return true;
+    if (_sonHizliDokunus != null &&
+        DateTime.now().difference(_sonHizliDokunus!) <
+            const Duration(seconds: 4)) {
+      return true;
+    }
+    return false;
+  }
 
   @override
   void initState() {
@@ -4317,7 +4399,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
           girisYapildi &&
           token != null &&
           !yukleniyor &&
-          !islemYapiliyor) {
+          !islemYapiliyor &&
+          !_hizliIslemAktif) {
         _kuyruguKontrolEt(sessiz: true);
         verileriYenile(sessiz: true);
       }
@@ -4354,6 +4437,10 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   @override
   void dispose() {
     otoYenileyici?.cancel();
+    _topluGonderTimer?.cancel();
+    if (_bekleyenTopluKayitlar.isNotEmpty && !_topluGonderiliyor) {
+      _topluKayitlariGonder(ekranKapali: true);
+    }
     pinController.dispose();
     genelAramaController.dispose();
     super.dispose();
@@ -4413,6 +4500,25 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
             : '';
 
     final ogrList = ogrencileriCoz(veri['ogrenciler']);
+    final simdiUtc = DateTime.now();
+    _yerelAdimOnbellek.removeWhere(
+      (_, v) =>
+          simdiUtc.difference(v['ts'] as DateTime) >
+          const Duration(seconds: 20),
+    );
+    if (_yerelAdimOnbellek.isNotEmpty) {
+      for (final o in ogrList) {
+        final yerel = _yerelAdimOnbellek[o.id];
+        if (yerel != null) {
+          final yerelAdim = yerel['adim'] as int;
+          if (yerelAdim > o.adim) {
+            o.adim = yerelAdim;
+            o.durum = yerel['durum'].toString();
+            o.saat = yerel['saat'].toString();
+          }
+        }
+      }
+    }
     final srvList = servisleriCoz(veri['servisler'], ogrList);
     final nbList = nobetcileriCoz(veri['nobetciler']);
     final gd = veri['gunlukDurum'];
@@ -4476,11 +4582,18 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
       servisDurumlari = yeniDurumlar;
       duyuru = yeniDuyuruMap;
       guvenlikUyarilari = yeniGuvenlik;
+      if (veri['topluDestekli'] == true) {
+        sunucuTopluDestekli = true;
+      }
     });
 
     BildirimYoneticisi.duyuruKontrolEtVeBildir(yeniDuyuruMap);
     BildirimYoneticisi.soforSayimKontrolEtVeBildir(yeniDurumlar);
     if (seciliOgretmen != null) {
+      SharedPreferences.getInstance().then((prefs) {
+        prefs.setString('balsuyu_aktif_rol', 'ogretmen');
+        prefs.setString('balsuyu_nobet_gunu', seciliOgretmen!.gun);
+      });
       BildirimYoneticisi.nobetciBildiriminiPlanla(
         seciliOgretmen!.gun,
         yeniSaatMap,
@@ -4504,6 +4617,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
 
   Future<void> verileriYenile({bool sessiz = false}) async {
     if (token == null) return;
+    if (!sessiz && _bekleyenTopluKayitlar.isNotEmpty) {
+      await _topluKayitlariGonder();
+    }
     if (!sessiz && mounted) setState(() => yukleniyor = true);
     final res = await apiGet({'islem': 'durum_getir', 'token': token!});
     if (!mounted) return;
@@ -4569,6 +4685,10 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   Future<void> ogretmenCikisYap() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('balsuyu_ogretmen_token');
+    await prefs.remove('balsuyu_nobet_gunu');
+    if (prefs.getString('balsuyu_aktif_rol') == 'ogretmen') {
+      await prefs.remove('balsuyu_aktif_rol');
+    }
     await BildirimYoneticisi.nobetciBildirimIptal();
     if (!mounted) return;
     setState(() {
@@ -4890,6 +5010,23 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
 
   Future<void> adimiIlerlet(Ogrenci ogr, String plaka) async {
     if (token == null || ogr.adim >= 4 || islemYapiliyor) return;
+    final normP = normalizePlaka(plaka);
+    final bool sabahGeldiMi =
+        (servisDurumlari[normP]?['sabahGeldi'] ?? '').isNotEmpty;
+    if (ogr.adim == 1 && !sabahGeldiMi) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.orange.shade900,
+          duration: const Duration(seconds: 2),
+          content: const Text(
+            '🔒 Önce yukarıdan "1. Servis Geldi" butonuna basınız!',
+          ),
+        ),
+      );
+      return;
+    }
+
     String islemMetni = '';
     String yeniDurum = '';
     final int yeniAdim = ogr.adim + 1;
@@ -4909,6 +5046,10 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
       return;
     }
 
+    final trNow = DateTime.now().toUtc().add(const Duration(hours: 3));
+    final saatStr =
+        '${trNow.hour.toString().padLeft(2, '0')}:${trNow.minute.toString().padLeft(2, '0')}';
+
     final paket = {
       'token': token,
       'okulNo': ogr.id,
@@ -4919,60 +5060,153 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
       'islem': islemMetni,
       'yontem': 'Manuel (Öğretmen)',
       'ogretmen': seciliOgretmen?.adSoyad ?? 'Nöbetçi',
+      'cevirimdisiSaat': saatStr,
     };
 
-    setState(() => islemYapiliyor = true);
-    final res = await apiPost(paket);
-    if (!mounted) return;
-    setState(() => islemYapiliyor = false);
+    // Anında (0 ms) görsel güncelleme — öğretmen beklemeden arka arkaya tıklayabilir!
+    setState(() {
+      ogr.adim = yeniAdim;
+      ogr.durum = yeniDurum;
+      ogr.saat = saatStr;
+      _sonHizliDokunus = DateTime.now();
+      _yerelAdimOnbellek[ogr.id] = {
+        'adim': yeniAdim,
+        'durum': yeniDurum,
+        'saat': saatStr,
+        'ts': DateTime.now(),
+      };
+      _bekleyenTopluKayitlar.add(paket);
+    });
 
-    if (res['basarili'] == true) {
-      final now = DateTime.now().toUtc().add(const Duration(hours: 3));
-      final saatStr = (res['saat'] != null && res['saat'].toString().isNotEmpty)
-          ? res['saat'].toString()
-          : '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-      setState(() {
-        ogr.adim = yeniAdim;
-        ogr.durum = yeniDurum;
-        ogr.saat = saatStr;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.teal.shade800,
-          content: Text('${ogr.adSoyad} ($islemMetni) kaydedildi!'),
-        ),
-      );
-    } else if (res['agHatasi'] == true) {
-      final yeniSayi =
-          await OfflineKuyruk.ekle(paket, '${ogr.adSoyad} ($islemMetni)');
-      final trNow = DateTime.now().toUtc().add(const Duration(hours: 3));
-      final saatStr =
-          '${trNow.hour.toString().padLeft(2, '0')}:${trNow.minute.toString().padLeft(2, '0')}';
-      if (!mounted) return;
-      setState(() {
-        kuyrukSayisi = yeniSayi;
-        ogr.adim = yeniAdim;
-        ogr.durum = yeniDurum;
-        ogr.saat = saatStr;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.orange.shade900,
-          content: Text(
-            '📡 İnternet yok! ${ogr.adSoyad} ($islemMetni) cihazda saklandı, bağlantı gelince gönderilecek.',
-          ),
-        ),
-      );
-    } else if (res['yetkisiz'] == true) {
-      await _yetkisizKontrol(res);
+    _topluGonderTimer?.cancel();
+    if (_bekleyenTopluKayitlar.length >= 10) {
+      _topluKayitlariGonder();
     } else {
-      if (res['yenile'] == true) {
-        verileriYenile(sessiz: true);
+      _topluGonderTimer = Timer(const Duration(milliseconds: 700), () {
+        _topluKayitlariGonder();
+      });
+    }
+  }
+
+  Future<void> _topluKayitlariGonder({bool ekranKapali = false}) async {
+    if (_topluGonderiliyor || _bekleyenTopluKayitlar.isEmpty || token == null) {
+      return;
+    }
+    _topluGonderTimer?.cancel();
+    _topluGonderiliyor = true;
+    if (!ekranKapali && mounted) setState(() {});
+
+    int toplamGonderilen = 0;
+    bool agHatasiOldu = false;
+    bool yetkisizOldu = false;
+    String? sunucuHata;
+
+    try {
+      while (_bekleyenTopluKayitlar.isNotEmpty) {
+        final parti = List<Map<String, dynamic>>.from(_bekleyenTopluKayitlar);
+        _bekleyenTopluKayitlar.clear();
+        if (!ekranKapali && mounted) setState(() {});
+
+        if (sunucuTopluDestekli && parti.length > 1) {
+          final res = await apiPost({
+            'token': token,
+            'islem': 'TOPLU_HAREKET',
+            'ogretmen': seciliOgretmen?.adSoyad ?? 'Nöbetçi',
+            'kayitlar': parti,
+          });
+          if (res['basarili'] == true) {
+            toplamGonderilen += (res['kaydedilen'] is int)
+                ? (res['kaydedilen'] as int)
+                : parti.length;
+            final red = res['reddedilen'];
+            if (red is List && red.isNotEmpty) {
+              sunucuHata =
+                  (red.first is Map ? red.first['hata'] : 'Bazı kayıtlar reddedildi')
+                      .toString();
+            }
+          } else if (res['agHatasi'] == true) {
+            agHatasiOldu = true;
+            for (final p in parti) {
+              kuyrukSayisi = await OfflineKuyruk.ekle(
+                p,
+                '${p['adSoyad']} (${p['islem']})',
+              );
+            }
+          } else if (res['yetkisiz'] == true) {
+            yetkisizOldu = true;
+            break;
+          } else {
+            sunucuHata = (res['hata'] ?? 'Kayıt gönderilemedi.').toString();
+          }
+        } else {
+          for (int i = 0; i < parti.length; i++) {
+            final p = parti[i];
+            final res = await apiPost(p);
+            if (res['basarili'] == true) {
+              toplamGonderilen++;
+            } else if (res['agHatasi'] == true) {
+              agHatasiOldu = true;
+              for (int j = i; j < parti.length; j++) {
+                final kalan = parti[j];
+                kuyrukSayisi = await OfflineKuyruk.ekle(
+                  kalan,
+                  '${kalan['adSoyad']} (${kalan['islem']})',
+                );
+              }
+              break;
+            } else if (res['yetkisiz'] == true) {
+              yetkisizOldu = true;
+              break;
+            } else {
+              sunucuHata = (res['hata'] ?? 'Kayıt gönderilemedi.').toString();
+            }
+          }
+          if (yetkisizOldu) break;
+        }
       }
+    } finally {
+      _topluGonderiliyor = false;
+      _sonHizliDokunus = DateTime.now();
+    }
+
+    if (ekranKapali || !mounted) return;
+    setState(() {});
+
+    if (yetkisizOldu) {
+      await _yetkisizKontrol({'yetkisiz': true});
+      return;
+    }
+    if (sunucuHata != null) {
+      _yerelAdimOnbellek.clear();
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red.shade900,
-          content: Text((res['hata'] ?? 'Kayıt gönderilemedi.').toString()),
+          content: Text(sunucuHata),
+        ),
+      );
+      verileriYenile(sessiz: true);
+    } else if (agHatasiOldu) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.orange.shade900,
+          content: const Text(
+            '📡 İnternet yok! Kayıtlar cihazda güvende saklandı, bağlantı gelince gönderilecek.',
+          ),
+        ),
+      );
+    } else if (toplamGonderilen > 0) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.teal.shade800,
+          duration: const Duration(milliseconds: 1400),
+          content: Text(
+            toplamGonderilen == 1
+                ? '✅ Kayıt buluta aktarıldı!'
+                : '✅ $toplamGonderilen öğrenci kaydı topluca buluta aktarıldı!',
+          ),
         ),
       );
     }
@@ -5130,6 +5364,12 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
 
   Future<void> adimiSifirla(Ogrenci ogr, String plaka) async {
     if (token == null || islemYapiliyor) return;
+    _bekleyenTopluKayitlar.removeWhere((p) => p['okulNo'] == ogr.id);
+    _yerelAdimOnbellek.remove(ogr.id);
+    if (_bekleyenTopluKayitlar.isNotEmpty) {
+      await _topluKayitlariGonder();
+    }
+    if (!mounted) return;
     setState(() => islemYapiliyor = true);
 
     final res = await apiPost({
@@ -5828,6 +6068,10 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                               ? null
                               : () async {
                                   if (token == null) return;
+                                  if (_bekleyenTopluKayitlar.isNotEmpty) {
+                                    await _topluKayitlariGonder();
+                                  }
+                                  if (!mounted) return;
                                   setState(() => islemYapiliyor = true);
                                   final res = await apiPost({
                                     'token': token,
@@ -5974,6 +6218,76 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                     ],
                   ),
                 ),
+                if (_bekleyenTopluKayitlar.isNotEmpty || _topluGonderiliyor)
+                  Container(
+                    width: double.infinity,
+                    margin:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.teal.shade300),
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.teal.shade800,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _topluGonderiliyor
+                                ? 'Buluta topluca kaydediliyor — diğer öğrencilere tıklamaya devam edebilirsiniz...'
+                                : '${_bekleyenTopluKayitlar.length} hızlı kayıt kuyrukta, az sonra topluca gönderilecek...',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.teal.shade900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (!sabahGeldi &&
+                    aktifServis.ogrenciler
+                        .any((o) => o.adim == 1 && o.izinli != 'TUM_GUN'))
+                  Container(
+                    width: double.infinity,
+                    margin:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amber.shade700),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.lock_outline_rounded,
+                            size: 16, color: Colors.amber.shade900),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Öğrenci "2. Okula İndi" butonlarını açmak için önce yukarıdan "1. Servis Geldi" butonuna basınız.',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Expanded(
                   child: arananOgrenciler.isEmpty
                       ? const Center(
@@ -6117,30 +6431,59 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                         else ...[
                                           if (ogr.adim < 4 &&
                                               ogr.izinli != 'TUM_GUN')
-                                            ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor:
-                                                    (ogr.adim % 2 == 0)
-                                                        ? Colors.green.shade700
-                                                        : Colors.blue.shade700,
-                                                foregroundColor: Colors.white,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 3),
-                                                minimumSize: const Size(55, 26),
-                                              ),
-                                              onPressed: islemYapiliyor
-                                                  ? null
-                                                  : () =>
-                                                      adimiIlerlet(ogr, plaka),
-                                              child: Text(
-                                                _siradakiButonMetni(ogr.adim),
-                                                style: const TextStyle(
-                                                  fontSize: 9,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
+                                            Builder(
+                                              builder: (ctx) {
+                                                final bool sabahIndiKilitli =
+                                                    ogr.adim == 1 &&
+                                                        !sabahGeldi;
+                                                return ElevatedButton(
+                                                  style:
+                                                      ElevatedButton.styleFrom(
+                                                    backgroundColor:
+                                                        sabahIndiKilitli
+                                                            ? Colors
+                                                                .grey.shade400
+                                                            : (ogr.adim % 2 ==
+                                                                    0)
+                                                                ? Colors.green
+                                                                    .shade700
+                                                                : Colors.blue
+                                                                    .shade700,
+                                                    disabledBackgroundColor:
+                                                        Colors.grey.shade300,
+                                                    disabledForegroundColor:
+                                                        Colors.grey.shade700,
+                                                    foregroundColor:
+                                                        Colors.white,
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 3,
+                                                    ),
+                                                    minimumSize:
+                                                        const Size(55, 26),
+                                                  ),
+                                                  onPressed: (islemYapiliyor ||
+                                                          sabahIndiKilitli)
+                                                      ? null
+                                                      : () => adimiIlerlet(
+                                                            ogr,
+                                                            plaka,
+                                                          ),
+                                                  child: Text(
+                                                    sabahIndiKilitli
+                                                        ? '🔒 2. Okula İndi'
+                                                        : _siradakiButonMetni(
+                                                            ogr.adim,
+                                                          ),
+                                                    style: const TextStyle(
+                                                      fontSize: 9,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                );
+                                              },
                                             )
                                           else if (ogr.adim >= 4)
                                             const Text(

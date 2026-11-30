@@ -859,6 +859,7 @@ function roleGoreVeriHazirla(ss, oturum) {
     }
     return {
       basarili: true,
+      topluDestekli: true,
       rol: oturum.rol,
       bugunTarih: bugunTarih,
       bugunGun: bugunGun,
@@ -946,6 +947,24 @@ function doGet(e) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var p = (e && e.parameter) ? e.parameter : {};
+
+    if (p.islem === 'bildirim_kontrol') {
+      var duyuruB = duyuruyuGetir();
+      var saatAyarB = saatAyarlariniGetir();
+      var plakaNormB = normalizePlaka(p.plaka || '');
+      var srvDurumB = {};
+      if (plakaNormB) {
+        var bugunTarihB = bugunTarihStr();
+        var ozetB = gunlukDurumuHesapla(ss, bugunTarihB, []);
+        srvDurumB = ozetB.servisDurumlari[plakaNormB] || {};
+      }
+      return jsonYanit({
+        basarili: true,
+        duyuru: duyuruB,
+        saatAyarlari: saatAyarB,
+        servisDurumu: srvDurumB
+      });
+    }
 
     if (p.islem === 'nobetci_listesi') {
       var ham = hamVerileriOku(ss);
@@ -1269,7 +1288,8 @@ function doPost(e) {
       SERVIS_AKSAM_HAREKET: true,
       ADIM_SIFIRLA: true,
       OGRENCI_IZINLI: true,
-      OGRENCI_IZIN_KALDIR: true
+      OGRENCI_IZIN_KALDIR: true,
+      TOPLU_HAREKET: true
     };
 
     if (yoneticiIslemleri[islem]) {
@@ -1560,6 +1580,127 @@ function doPost(e) {
     var kayitSaat = (data.cevirimdisiSaat && saatMetniGecerliMi(data.cevirimdisiSaat))
       ? data.cevirimdisiSaat.toString().trim()
       : simdiSaatStr();
+
+    // -----------------------------------------------------------------------
+    // HIZLI TOPLU YOKLAMA / HAREKET KAYDI (ÖĞRETMEN ARKA ARKAYA HIZLI TIKLAMA)
+    // -----------------------------------------------------------------------
+    if (islem === 'TOPLU_HAREKET') {
+      var kayitlar = Array.isArray(data.kayitlar) ? data.kayitlar : [];
+      if (kayitlar.length === 0) {
+        return jsonYanit({ basarili: true, kaydedilen: 0, reddedilen: [], saat: kayitSaat });
+      }
+      var sabahIndiVarMi = false;
+      for (var bi = 0; bi < kayitlar.length; bi++) {
+        var bUst = ((kayitlar[bi] && kayitlar[bi].islem) || '').toString().toUpperCase();
+        if (bUst.indexOf('SABAH İNDİ') !== -1 || bUst.indexOf('SABAH INDI') !== -1) {
+          sabahIndiVarMi = true;
+          break;
+        }
+      }
+      var servisDurumHaritasi = null;
+      if (sabahIndiVarMi && oturum.rol === 'ogretmen') {
+        var ozetToplu = gunlukDurumuHesapla(ss, kayitTarih, []);
+        servisDurumHaritasi = ozetToplu.servisDurumlari || {};
+      }
+
+      var sheetTakipT = sayfaBul(ss, ['Takip Ekranı', 'Takip Ekrani'], 0);
+      var onaylayanT = data.ogretmen || (oturum.ogretmenAdi || oturum.kullanici || 'Nöbetçi');
+      var takipSatirlari = [];
+      var cizelgeGirdileri = [];
+      var reddedilenler = [];
+
+      for (var bj = 0; bj < kayitlar.length; bj++) {
+        var k = kayitlar[bj];
+        if (!k || !k.islem) continue;
+        var kIslem = k.islem.toString().trim();
+        var kUst = kIslem.toUpperCase();
+        var kPlaka = (k.plaka || '-').toString().trim();
+        var kPlakaNorm = normalizePlaka(kPlaka);
+        if (
+          oturum.rol === 'ogretmen' &&
+          (kUst.indexOf('SABAH İNDİ') !== -1 || kUst.indexOf('SABAH INDI') !== -1)
+        ) {
+          var sDurT = (servisDurumHaritasi && servisDurumHaritasi[kPlakaNorm]) || {};
+          if (!sDurT.sabahGeldi) {
+            reddedilenler.push({
+              okulNo: (k.okulNo || '').toString(),
+              adSoyad: (k.adSoyad || '').toString(),
+              hata: 'Önce "1. Servis Geldi" butonuna basınız.'
+            });
+            continue;
+          }
+        }
+        var kSaat = (k.cevirimdisiSaat && saatMetniGecerliMi(k.cevirimdisiSaat))
+          ? k.cevirimdisiSaat.toString().trim()
+          : kayitSaat;
+        var kYontem = (k.yontem || 'Manuel (Öğretmen)').toString();
+        var kOkulNo = (k.okulNo || '').toString().trim();
+        var kOnaylayan = (k.ogretmen || onaylayanT).toString();
+        takipSatirlari.push([
+          APOS + kayitTarih,
+          kPlaka,
+          (k.koy || '-').toString(),
+          (k.adSoyad || '-').toString(),
+          (k.sinif || '-').toString(),
+          kIslem,
+          APOS + kSaat,
+          kYontem,
+          kOnaylayan,
+          metinHucre(kOkulNo)
+        ]);
+        cizelgeGirdileri.push({
+          saat: kSaat,
+          data: k,
+          islem: kIslem,
+          onaylayan: kOnaylayan
+        });
+      }
+
+      if (takipSatirlari.length > 0 && sheetTakipT) {
+        sheetTakipT
+          .getRange(sheetTakipT.getLastRow() + 1, 1, takipSatirlari.length, 10)
+          .setValues(takipSatirlari);
+        gunlukCizelgeTopluGuncelle(ss, kayitTarih, cizelgeGirdileri);
+      }
+
+      if (takipSatirlari.length === 0 && reddedilenler.length > 0) {
+        return jsonYanit({
+          basarili: false,
+          yenile: true,
+          hata: reddedilenler[0].hata,
+          reddedilen: reddedilenler
+        });
+      }
+
+      return jsonYanit({
+        basarili: true,
+        mesaj: 'TOPLU_KAYDEDILDI',
+        kaydedilen: takipSatirlari.length,
+        reddedilen: reddedilenler,
+        saat: kayitSaat
+      });
+    }
+
+    // Öğretmen "1. Servis Geldi" onayı vermeden SABAH İNDİ veya SERVIS_SABAH_TAMAM yapamasın
+    if (oturum.rol === 'ogretmen') {
+      var ustOgretmen = islem.toUpperCase();
+      if (
+        ustOgretmen.indexOf('SABAH İNDİ') !== -1 ||
+        ustOgretmen.indexOf('SABAH INDI') !== -1 ||
+        islem === 'SERVIS_SABAH_TAMAM'
+      ) {
+        var pNormKontrol = normalizePlaka(data.plaka || '');
+        var ozetGelis = gunlukDurumuHesapla(ss, kayitTarih, []);
+        var srvDurGelis = (ozetGelis.servisDurumlari && ozetGelis.servisDurumlari[pNormKontrol]) || {};
+        if (!srvDurGelis.sabahGeldi) {
+          return jsonYanit({
+            basarili: false,
+            yenile: true,
+            hata: 'Önce "1. Servis Geldi" butonuna basarak aracın gelişini onaylayınız.'
+          });
+        }
+      }
+    }
 
     if (oturum.rol === 'ogrenci' && islem !== 'ACİL_DURUM') {
       var hamKontrol = hamVerileriOku(ss);
@@ -1865,6 +2006,145 @@ function gunlukCizelgeGuncelle(ss, kayitTarih, kayitSaat, data, islem, onaylayan
     .setHorizontalAlignment('center');
 
   sheetCizelge.getRange(hedefSatir, 11).setValue(onaylayan || '-');
+}
+
+function gunlukCizelgeTopluGuncelle(ss, kayitTarih, girdiler) {
+  if (!girdiler || girdiler.length === 0) return;
+  var sheetCizelge = sayfaBul(
+    ss,
+    ['Gunluk_Cizelge', 'Günlük_Çizelge', 'Günlük Çizelge', 'Gunluk Cizelge'],
+    1
+  );
+  if (!sheetCizelge) return;
+
+  var range = sheetCizelge.getDataRange();
+  var vals = range.getValues();
+  var disp = range.getDisplayValues();
+  var satirHaritasi = {};
+
+  for (var r = 1; r < disp.length; r++) {
+    var rowTarih = tarihHucreyiNormalizeEt(vals[r][0], disp[r][0]);
+    if (rowTarih === kayitTarih) {
+      satirHaritasi[trKucult(disp[r][2])] = r + 1;
+    }
+  }
+
+  var yeniSatirlar = [];
+  var guncellenecekler = [];
+  var mevcutSonSatir = sheetCizelge.getLastRow();
+
+  for (var i = 0; i < girdiler.length; i++) {
+    var g = girdiler[i];
+    var data = g.data || {};
+    var adSoyad = (data.adSoyad || '').toString().trim();
+    if (!adSoyad || adSoyad === '-') continue;
+
+    var ust = (g.islem || '').toString().toUpperCase();
+    var saatKolonu = 0;
+    var saatDegeri = '';
+    var sonDurumMetni = '';
+    var bgRenk = '#FFFFFF';
+    var fgRenk = '#1E293B';
+
+    if (ust.indexOf('SABAH BİNDİ') !== -1 || ust.indexOf('SABAH BINDI') !== -1) {
+      saatKolonu = 6;
+      saatDegeri = '🟢 ' + g.saat;
+      sonDurumMetni = '🚌 Serviste (Sabah)';
+      bgRenk = '#DCFCE7';
+      fgRenk = '#166534';
+    } else if (ust.indexOf('SABAH İNDİ') !== -1 || ust.indexOf('SABAH INDI') !== -1) {
+      saatKolonu = 7;
+      saatDegeri = '🔵 ' + g.saat;
+      sonDurumMetni = '🏫 Okulda İndi';
+      bgRenk = '#E0F2FE';
+      fgRenk = '#075985';
+    } else if (ust.indexOf('AKŞAM BİNDİ') !== -1 || ust.indexOf('AKSAM BINDI') !== -1) {
+      saatKolonu = 8;
+      saatDegeri = '🟢 ' + g.saat;
+      sonDurumMetni = '🚌 Serviste (Akşam)';
+      bgRenk = '#DCFCE7';
+      fgRenk = '#166534';
+    } else if (ust.indexOf('AKŞAM İNDİ') !== -1 || ust.indexOf('AKSAM INDI') !== -1) {
+      saatKolonu = 9;
+      saatDegeri = '🔵 ' + g.saat;
+      sonDurumMetni = '🏠 Köyde İndi (Bitti ✅)';
+      bgRenk = '#BBF7D0';
+      fgRenk = '#14532D';
+    } else {
+      continue;
+    }
+
+    var adKey = trKucult(adSoyad);
+    var hedefSatir = satirHaritasi[adKey] || -1;
+    if (hedefSatir === -1) {
+      mevcutSonSatir += 1;
+      hedefSatir = mevcutSonSatir;
+      satirHaritasi[adKey] = hedefSatir;
+      var satir = [
+        APOS + kayitTarih,
+        data.plaka || '-',
+        adSoyad,
+        data.sinif || '-',
+        data.koy || '-',
+        '',
+        '',
+        '',
+        '',
+        sonDurumMetni,
+        g.onaylayan || '-'
+      ];
+      if (saatKolonu > 0) satir[saatKolonu - 1] = saatDegeri;
+      yeniSatirlar.push({
+        satirNo: hedefSatir,
+        degerler: satir,
+        bgRenk: bgRenk,
+        fgRenk: fgRenk
+      });
+    } else {
+      guncellenecekler.push({
+        satirNo: hedefSatir,
+        saatKolonu: saatKolonu,
+        saatDegeri: saatDegeri,
+        sonDurumMetni: sonDurumMetni,
+        bgRenk: bgRenk,
+        fgRenk: fgRenk,
+        onaylayan: g.onaylayan || '-'
+      });
+    }
+  }
+
+  if (yeniSatirlar.length > 0) {
+    var topluDegerler = [];
+    for (var ni = 0; ni < yeniSatirlar.length; ni++) {
+      topluDegerler.push(yeniSatirlar[ni].degerler);
+    }
+    var ilkYeniSatir = yeniSatirlar[0].satirNo;
+    sheetCizelge.getRange(ilkYeniSatir, 1, topluDegerler.length, 11).setValues(topluDegerler);
+    for (var nj = 0; nj < yeniSatirlar.length; nj++) {
+      var ys = yeniSatirlar[nj];
+      sheetCizelge
+        .getRange(ys.satirNo, 10)
+        .setBackground(ys.bgRenk)
+        .setFontColor(ys.fgRenk)
+        .setFontWeight('bold')
+        .setHorizontalAlignment('center');
+    }
+  }
+
+  for (var ui = 0; ui < guncellenecekler.length; ui++) {
+    var u = guncellenecekler[ui];
+    if (u.saatKolonu > 0) {
+      sheetCizelge.getRange(u.satirNo, u.saatKolonu).setValue(u.saatDegeri).setHorizontalAlignment('center');
+    }
+    sheetCizelge
+      .getRange(u.satirNo, 10)
+      .setValue(u.sonDurumMetni)
+      .setBackground(u.bgRenk)
+      .setFontColor(u.fgRenk)
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center');
+    sheetCizelge.getRange(u.satirNo, 11).setValue(u.onaylayan);
+  }
 }
 
 function acilDurumMailiGonder(ss, data) {
