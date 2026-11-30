@@ -29,14 +29,18 @@ jobs:
         with:
           channel: 'stable'
 
-      - run: flutter create . --platforms=android,web
+      - run: flutter create . --org com.arslanoglu --platforms=android,web
 
-      # 1. Android İzinleri (İnternet, Kamera, Bildirim), minSdk 23, Desugaring ve Lint Ayarı
+      # 1. Android İzinleri, Firebase (FCM), ProGuard (R8), minSdk 24 ve Desugaring
       - run: |
           python3 -c "
-          import os, re
+          import os, re, shutil
 
-          # Manifest İzinleri ve Bildirim Boot Alıcıları
+          # Firebase google-services.json kopyala
+          if os.path.exists('firebase/google-services.json'):
+              shutil.copy2('firebase/google-services.json', 'android/app/google-services.json')
+
+          # Manifest İzinleri, Bildirim Kanalı ve Boot Alıcıları
           m_path = 'android/app/src/main/AndroidManifest.xml'
           if os.path.exists(m_path):
               with open(m_path, 'r') as f:
@@ -57,8 +61,11 @@ jobs:
                       izinler += '<uses-permission android:name=\"' + p + '\"/>\n    '
               if izinler:
                   m = m.replace('<application', izinler + '<application', 1)
+              extra_app = ''
+              if 'default_notification_channel_id' not in m:
+                  extra_app += '        <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"balsuyu_duyuru\" />\n'
               if 'ScheduledNotificationReceiver' not in m:
-                  receivers = (
+                  extra_app += (
                       '        <receiver android:exported=\"false\" android:name=\"com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver\" />\n'
                       '        <receiver android:exported=\"false\" android:name=\"com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver\">\n'
                       '            <intent-filter>\n'
@@ -68,21 +75,62 @@ jobs:
                       '                <action android:name=\"com.htc.intent.action.QUICKBOOT_POWERON\"/>\n'
                       '            </intent-filter>\n'
                       '        </receiver>\n'
-                      '    </application>'
                   )
-                  m = m.replace('</application>', receivers, 1)
+              if extra_app:
+                  m = m.replace('</application>', extra_app + '    </application>', 1)
               with open(m_path, 'w') as f:
                   f.write(m)
 
-          # minSdk 23 (mobile_scanner), Core Library Desugaring (bildirimler) ve Lint Ayarları
+          # ProGuard / R8 koruması (Release APK'da bildirim alıcıları ve Gson bozulmasın)
+          proguard_lines = [
+              '-keep class com.dexterous.flutterlocalnotifications.** { *; }',
+              '-dontwarn com.dexterous.flutterlocalnotifications.**',
+              '-keep class com.google.gson.** { *; }',
+              '-dontwarn com.google.gson.**',
+              '-keepattributes Signature',
+              '-keepattributes *Annotation*',
+              '-keepattributes InnerClasses',
+              '-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken',
+              '-keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken',
+              '-keepclassmembers,allowobfuscation class * { @com.google.gson.annotations.SerializedName <fields>; }',
+              '-keep class com.google.firebase.** { *; }',
+              '-dontwarn com.google.firebase.**',
+          ]
+          with open('android/app/proguard-rules.pro', 'w') as f:
+              f.write('\n'.join(proguard_lines) + '\n')
+
+          # settings.gradle(.kts) içine Google Services eklentisi ekle
+          s_kts = 'android/settings.gradle.kts'
+          s_grv = 'android/settings.gradle'
+          if os.path.exists(s_kts):
+              with open(s_kts, 'r') as f:
+                  st = f.read()
+              if 'com.google.gms.google-services' not in st and 'plugins {' in st:
+                  st = st.replace('plugins {', 'plugins {\n    id(\"com.google.gms.google-services\") version \"4.4.2\" apply false', 1)
+                  with open(s_kts, 'w') as f:
+                      f.write(st)
+          elif os.path.exists(s_grv):
+              with open(s_grv, 'r') as f:
+                  st = f.read()
+              if 'com.google.gms.google-services' not in st and 'plugins {' in st:
+                  st = st.replace('plugins {', 'plugins {\n    id \"com.google.gms.google-services\" version \"4.4.2\" apply false', 1)
+                  with open(s_grv, 'w') as f:
+                      f.write(st)
+
+          # minSdk 24 (Firebase + mobile_scanner), Google Services, ProGuard ve Desugaring
           g_path = 'android/app/build.gradle' if os.path.exists('android/app/build.gradle') else ('android/app/build.gradle.kts' if os.path.exists('android/app/build.gradle.kts') else None)
           if g_path:
               with open(g_path, 'r') as f:
                   g = f.read()
               if 'build.gradle.kts' in g_path:
-                  g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
+                  if 'com.google.gms.google-services' not in g and 'plugins {' in g:
+                      g = g.replace('plugins {', 'plugins {\n    id(\"com.google.gms.google-services\")', 1)
+                  g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 24', g)
+                  g = re.sub(r'applicationId\s*=\s*\"[^\"]+\"', 'applicationId = \"com.arslanoglu.balsuyu_servis\"', g)
                   if 'isCoreLibraryDesugaringEnabled' not in g:
                       g = g.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
+                  if 'proguard-rules.pro' not in g and 'release {' in g:
+                      g = g.replace('release {', 'release {\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")', 1)
                   g = g.replace('android {', 'android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }', 1)
                   if 'desugar_jdk_libs' not in g:
                       if 'dependencies {' in g:
@@ -90,10 +138,15 @@ jobs:
                       else:
                           g += '\ndependencies {\n    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\")\n}\n'
               else:
-                  g = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', g)
-                  g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
+                  if 'com.google.gms.google-services' not in g and 'plugins {' in g:
+                      g = g.replace('plugins {', 'plugins {\n    id \"com.google.gms.google-services\"', 1)
+                  g = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 24', g)
+                  g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 24', g)
+                  g = re.sub(r'applicationId\s*=?\s*\"[^\"]+\"', 'applicationId = \"com.arslanoglu.balsuyu_servis\"', g)
                   if 'coreLibraryDesugaringEnabled' not in g:
                       g = g.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
+                  if 'proguard-rules.pro' not in g and 'release {' in g:
+                      g = g.replace('release {', 'release {\n            proguardFiles getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\"', 1)
                   g = g.replace('android {', 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }', 1)
                   if 'desugar_jdk_libs' not in g:
                       if 'dependencies {' in g:

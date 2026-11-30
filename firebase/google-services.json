@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "883266674763",
+    "project_id": "balsuyu-servis",
+    "storage_bucket": "balsuyu-servis.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:883266674763:android:0c2c900f1ded8b8be8edce",
+        "android_client_info": {
+          "package_name": "com.arslanoglu.balsuyu_servis"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAvwUJ2-tJnjIWHYbnrMyBeXN5lHDFN5Ow"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

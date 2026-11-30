@@ -38,7 +38,11 @@ function guvenlikTetikleyicileriniKur() {
   var mevcutlar = ScriptApp.getProjectTriggers();
   for (var i = 0; i < mevcutlar.length; i++) {
     var fn = mevcutlar[i].getHandlerFunction();
-    if (fn === 'otomatikGuvenlikKontroluSabah' || fn === 'otomatikGuvenlikKontroluAksam') {
+    if (
+      fn === 'otomatikGuvenlikKontroluSabah' ||
+      fn === 'otomatikGuvenlikKontroluAksam' ||
+      fn === 'otomatikFcmHatirlatmaKontrolu'
+    ) {
       ScriptApp.deleteTrigger(mevcutlar[i]);
     }
   }
@@ -57,6 +61,196 @@ function guvenlikTetikleyicileriniKur() {
     .nearMinute(5)
     .inTimezone('Europe/Istanbul')
     .create();
+
+  ScriptApp.newTrigger('otomatikFcmHatirlatmaKontrolu')
+    .timeBased()
+    .everyMinutes(5)
+    .create();
+}
+
+// ===========================================================================
+// FIREBASE CLOUD MESSAGING (FCM HTTP v1) — KAPALI UYGULAMAYA ANLIK PUSH
+// ===========================================================================
+function fcmBase64UrlStr(str) {
+  return Utilities.base64EncodeWebSafe(str).replace(/=+$/, '');
+}
+
+function fcmBase64UrlBytes(bytes) {
+  return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
+}
+
+function fcmPlakaKonusu(plaka) {
+  var temiz = normalizePlaka(plaka).replace(/[^A-Z0-9_-]/g, '');
+  return temiz ? ('balsuyu_plaka_' + temiz) : '';
+}
+
+function fcmAccessTokenGetir() {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get('FCM_OAUTH_TOKEN');
+  if (cached) return cached;
+
+  var props = PropertiesService.getScriptProperties();
+  var clientEmail = (props.getProperty('FCM_CLIENT_EMAIL') || '').trim();
+  var rawKey = (props.getProperty('FCM_PRIVATE_KEY') || '').trim();
+  if (!clientEmail || !rawKey) return null;
+  var privateKey = rawKey.replace(/\\n/g, '\n');
+
+  var now = Math.floor(Date.now() / 1000);
+  var header = fcmBase64UrlStr(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  var claimSet = fcmBase64UrlStr(JSON.stringify({
+    iss: clientEmail,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    exp: now + 3600,
+    iat: now
+  }));
+  var signingInput = header + '.' + claimSet;
+  var sigBytes = Utilities.computeRsaSha256Signature(signingInput, privateKey);
+  var jwt = signingInput + '.' + fcmBase64UrlBytes(sigBytes);
+
+  var resp = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post',
+    contentType: 'application/x-www-form-urlencoded',
+    payload: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') +
+      '&assertion=' + encodeURIComponent(jwt),
+    muteHttpExceptions: true
+  });
+  if (resp.getResponseCode() !== 200) {
+    Logger.log('FCM OAuth hatasi: ' + resp.getResponseCode() + ' ' + resp.getContentText());
+    return null;
+  }
+  var obj = JSON.parse(resp.getContentText());
+  if (obj && obj.access_token) {
+    cache.put('FCM_OAUTH_TOKEN', obj.access_token, 3000);
+    return obj.access_token;
+  }
+  return null;
+}
+
+function fcmKonuyaBildirimGonder(konu, baslik, icerik, acilMi, ekstraData) {
+  try {
+    if (!konu) return false;
+    var props = PropertiesService.getScriptProperties();
+    var projectId = (props.getProperty('FCM_PROJECT_ID') || '').trim();
+    if (!projectId) return false;
+    var accessToken = fcmAccessTokenGetir();
+    if (!accessToken) return false;
+
+    var channelId = acilMi ? 'balsuyu_acil' : 'balsuyu_duyuru';
+    var dataObj = {
+      baslik: (baslik || 'Balsuyu MTAL').toString(),
+      icerik: (icerik || '').toString(),
+      acil: acilMi ? 'true' : 'false'
+    };
+    if (ekstraData && typeof ekstraData === 'object') {
+      for (var k in ekstraData) {
+        if (ekstraData[k] !== undefined && ekstraData[k] !== null) {
+          dataObj[k] = ekstraData[k].toString();
+        }
+      }
+    }
+
+    var payload = {
+      message: {
+        topic: konu,
+        notification: {
+          title: (baslik || 'Balsuyu MTAL').toString(),
+          body: (icerik || '').toString()
+        },
+        data: dataObj,
+        android: {
+          priority: 'HIGH',
+          notification: {
+            channel_id: channelId,
+            sound: 'default',
+            default_vibrate_timings: true,
+            notification_priority: 'PRIORITY_MAX',
+            visibility: 'PUBLIC'
+          }
+        }
+      }
+    };
+
+    var url = 'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(projectId) + '/messages:send';
+    var res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + accessToken },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() !== 200) {
+      Logger.log('FCM gonderim hatasi (' + konu + '): ' + res.getResponseCode() + ' ' + res.getContentText());
+      return false;
+    }
+    return true;
+  } catch (err) {
+    Logger.log('FCM istisna: ' + err);
+    return false;
+  }
+}
+
+function otomatikFcmHatirlatmaKontrolu() {
+  try {
+    var ayar = saatAyarlariniGetir();
+    if (ayar.haftaSonuKapali !== false && haftaSonuMu()) return;
+
+    var bugun = bugunTarihStr();
+    var gunAd = bugunTurkceGun();
+    var simdi = new Date();
+    var h = parseInt(Utilities.formatDate(simdi, TZ, 'HH'), 10);
+    var m = parseInt(Utilities.formatDate(simdi, TZ, 'mm'), 10);
+    var topDak = h * 60 + m;
+
+    var props = PropertiesService.getScriptProperties();
+    var aksamSaatStr = ayar.bildirimDigerAksam || '15:20';
+    if (gunAd === 'Pazartesi') aksamSaatStr = ayar.bildirimPztAksam || '17:00';
+    else if (gunAd === 'Salı') aksamSaatStr = ayar.bildirimSaliAksam || '16:00';
+
+    var gorevler = [
+      {
+        anahtar: 'SABAH_OGR',
+        hedefDak: saatMetniDakikaya(ayar.bildirimSabah, 420),
+        konu: 'balsuyu_ogrenci',
+        baslik: '🚌 Sabah Servis Doğrulaması',
+        icerik: 'Serviste olduğunuzu doğrulamanız gerekmektedir. Lütfen uygulamadan Bindim butonuna basınız.'
+      },
+      {
+        anahtar: 'SABAH_NOBET',
+        hedefDak: saatMetniDakikaya(ayar.bildirimNobetci, 420),
+        konu: 'balsuyu_ogretmen',
+        baslik: '🏫 Nöbet Hatırlatması (Balsuyu MTAL)',
+        icerik: 'Sabah servis karşılama saati (' + (ayar.sabahInisBas || '07:30') + ') yaklaşıyor. Bugünkü nöbetçi öğretmenimizin okulda olması gerekmektedir.'
+      },
+      {
+        anahtar: 'AKSAM_OGR',
+        hedefDak: saatMetniDakikaya(aksamSaatStr, 920),
+        konu: 'balsuyu_ogrenci',
+        baslik: '🚌 Akşam Servis Doğrulaması',
+        icerik: 'Akşam servisinde olduğunuzu doğrulamanız gerekmektedir. Lütfen uygulamadan Bindim butonuna basınız.'
+      },
+      {
+        anahtar: 'AKSAM_INIS',
+        hedefDak: saatMetniDakikaya(ayar.bildirimAksamInis, 1080),
+        konu: 'balsuyu_ogrenci',
+        baslik: '🏠 Servisten İndiniz mi?',
+        icerik: 'Köy durağınızda indiyseniz lütfen uygulamadan İndim butonuna basarak onaylayınız.'
+      }
+    ];
+
+    for (var i = 0; i < gorevler.length; i++) {
+      var g = gorevler[i];
+      if (topDak >= g.hedefDak && topDak < g.hedefDak + 6) {
+        var propKey = 'FCM_GUNLUK_' + g.anahtar;
+        if (props.getProperty(propKey) !== bugun) {
+          var ok = fcmKonuyaBildirimGonder(g.konu, g.baslik, g.icerik, false, { tur: 'hatirlatma', slot: g.anahtar });
+          if (ok) props.setProperty(propKey, bugun);
+        }
+      }
+    }
+  } catch (err) {
+    Logger.log('FCM hatirlatma hatasi: ' + err);
+  }
 }
 
 function yoneticiSifreleriniGetir() {
@@ -1371,7 +1565,16 @@ function doPost(e) {
         saat: simdiSaatStr()
       };
       PropertiesService.getScriptProperties().setProperty('AKTIF_DUYURU_JSON', JSON.stringify(dObj));
-      return jsonYanit({ basarili: true, mesaj: 'DUYURU_YAYINLANDI', duyuru: dObj });
+      var dAcilMi = dObj.onem === 'acil';
+      var dImza = dObj.tarih + '|' + dObj.saat + '|' + dObj.metin;
+      var fcmOk = fcmKonuyaBildirimGonder(
+        'balsuyu_tum',
+        dAcilMi ? '🚨 ACİL DUYURU — Balsuyu MTAL' : '📢 Balsuyu MTAL Duyuru',
+        dObj.metin,
+        dAcilMi,
+        { tur: 'duyuru', imza: dImza }
+      );
+      return jsonYanit({ basarili: true, mesaj: 'DUYURU_YAYINLANDI', duyuru: dObj, fcmGonderildi: fcmOk });
     }
 
     if (islem === 'DUYURU_KALDIR') {
@@ -1853,8 +2056,66 @@ function doPost(e) {
       }
     }
 
+    if (islem === 'SERVIS_SABAH_GELDI' && data.plaka) {
+      var pKonuGeldi = fcmPlakaKonusu(data.plaka);
+      if (pKonuGeldi) {
+        fcmKonuyaBildirimGonder(
+          pKonuGeldi,
+          '🏫 Servis Okula Geldi (' + data.plaka + ')',
+          data.plaka + ' plakalı servis okula ulaştı (' + kayitSaat + ').',
+          false,
+          { tur: 'servis_geldi', plaka: data.plaka }
+        );
+      }
+    }
+
+    if (islem === 'SERVIS_AKSAM_HAREKET' && data.plaka) {
+      var pKonuHareket = fcmPlakaKonusu(data.plaka);
+      if (pKonuHareket) {
+        fcmKonuyaBildirimGonder(
+          pKonuHareket,
+          '🚀 Akşam Hareket Onayı (' + data.plaka + ')',
+          'Nöbetçi öğretmen onayı verildi (' + kayitSaat + '). Servis okuldan hareket etti.',
+          true,
+          { tur: 'hareket_onayi', plaka: data.plaka }
+        );
+      }
+    }
+
+    if (islem === 'SOFOR_DURUM_BILDIR' && data.plaka) {
+      var pKonuSofor = fcmPlakaKonusu(data.plaka);
+      var sTur = (data.durumTuru || 'GECIKME').toString().toUpperCase().trim();
+      var sBaslik = (sTur === 'ARIZA')
+        ? ('🔧 Servis Arıza (' + data.plaka + ')')
+        : ((sTur === 'NORMAL')
+          ? ('✅ Servis Normal (' + data.plaka + ')')
+          : ('⚠️ Servis Gecikme (' + data.plaka + ')'));
+      var sIcerik = (data.mesaj || islemMetni).toString();
+      if (pKonuSofor) {
+        fcmKonuyaBildirimGonder(pKonuSofor, sBaslik, sIcerik, sTur === 'ARIZA', { tur: 'sofor_uyari', plaka: data.plaka });
+      }
+      fcmKonuyaBildirimGonder('balsuyu_ogretmen', sBaslik, sIcerik, sTur === 'ARIZA', { tur: 'sofor_uyari', plaka: data.plaka });
+    }
+
+    if (islem === 'SOFOR_SAYIM_TAMAM' && data.plaka) {
+      fcmKonuyaBildirimGonder(
+        'balsuyu_ogretmen',
+        '✋ Şoför Sayımı Tamamladı (' + data.plaka + ')',
+        (data.mesaj || 'Fiziksel sayım tamamlandı') + ' (' + kayitSaat + ') — QR hareket onayı bekleniyor.',
+        true,
+        { tur: 'sofor_sayim', plaka: data.plaka }
+      );
+    }
+
     if (islem === 'ACİL_DURUM') {
       data.saat = kayitSaat;
+      fcmKonuyaBildirimGonder(
+        'balsuyu_ogretmen',
+        '🚨 ACİL DURUM İHBARI (' + (data.plaka || '-') + ')',
+        (data.adSoyad || 'Öğrenci') + ' (' + (data.sinif || '-') + ') acil durum bildirdi! Saat: ' + kayitSaat,
+        true,
+        { tur: 'acil', plaka: data.plaka || '' }
+      );
       data.okulNo = okulNoYaz;
       acilDurumMailiGonder(ss, data);
     }

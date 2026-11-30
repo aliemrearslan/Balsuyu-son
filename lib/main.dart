@@ -11,10 +11,12 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:url_launcher/url_launcher.dart';
 import 'arka_plan_servis.dart';
+import 'fcm_servis.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await BildirimYoneticisi.baslat();
+  await fcmServisiniBaslat();
   await arkaPlanBildirimServisiniBaslat();
   runApp(const BalsuyuServisApp());
 }
@@ -27,17 +29,47 @@ class BildirimYoneticisi {
   static Future<void> baslat({bool izinIste = true}) async {
     if (kIsWeb) return;
     try {
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
       if (!_hazir) {
         tz_data.initializeTimeZones();
         tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
         const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
         const initSettings = InitializationSettings(android: androidInit);
         await _plugin.initialize(initSettings);
+        await androidImpl?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            'balsuyu_duyuru',
+            'Balsuyu Duyuru ve Bildirimler',
+            description: 'Balsuyu MTAL anlık duyuru ve servis bildirimleri',
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+          ),
+        );
+        await androidImpl?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            'balsuyu_acil',
+            'Balsuyu Acil Duyurular',
+            description: 'Balsuyu MTAL acil durum ve hareket onay bildirimleri',
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+          ),
+        );
+        await androidImpl?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            'balsuyu_hatirlatma',
+            'Servis Saat Hatırlatmaları',
+            description: 'Sabah ve akşam servis biniş/iniş hatırlatmaları',
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+          ),
+        );
         _hazir = true;
       }
       if (izinIste) {
-        final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
         await androidImpl?.requestNotificationsPermission();
         await androidImpl?.requestExactAlarmsPermission();
       }
@@ -1171,6 +1203,10 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
         prefs.setString('balsuyu_aktif_rol', 'ogrenci');
         prefs.setString('balsuyu_ogr_plaka', girisYapanOgrenci!.plaka);
       });
+      fcmKonulariniGuncelle(
+        rol: 'ogrenci',
+        plaka: girisYapanOgrenci!.plaka,
+      );
       BildirimYoneticisi.soforUyariKontrolEtVeBildir(
         girisYapanOgrenci!.plaka,
         yeniSrvDurum,
@@ -1275,6 +1311,7 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
     if (prefs.getString('balsuyu_aktif_rol') == 'ogrenci') {
       await prefs.remove('balsuyu_aktif_rol');
     }
+    await fcmCikisTemizle(rol: 'ogrenci');
     await BildirimYoneticisi.ogrenciBildirimIptal();
     if (!mounted) return;
     setState(() {
@@ -1974,6 +2011,13 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
                             tooltip: 'Bildirimleri Kontrol Et / Test',
                             onPressed: () async {
                               await BildirimYoneticisi.baslat(izinIste: true);
+                              await fcmServisiniBaslat();
+                              if (girisYapanOgrenci != null) {
+                                await fcmKonulariniGuncelle(
+                                  rol: 'ogrenci',
+                                  plaka: girisYapanOgrenci!.plaka,
+                                );
+                              }
                               await BildirimYoneticisi
                                   .ogrenciBildirimleriniPlanla(
                                 saatAyarlari,
@@ -2432,6 +2476,14 @@ class _VeliPaneliState extends State<VeliPaneli> {
     });
     BildirimYoneticisi.duyuruKontrolEtVeBildir(yeniDuyuruMap);
     if (veliOgrencisi != null) {
+      SharedPreferences.getInstance().then((prefs) {
+        prefs.setString('balsuyu_aktif_rol', 'veli');
+        prefs.setString('balsuyu_ogr_plaka', veliOgrencisi!.plaka);
+      });
+      fcmKonulariniGuncelle(
+        rol: 'veli',
+        plaka: veliOgrencisi!.plaka,
+      );
       BildirimYoneticisi.soforUyariKontrolEtVeBildir(
         veliOgrencisi!.plaka,
         yeniSrvDurum,
@@ -3015,6 +3067,14 @@ class _SoforPaneliState extends State<SoforPaneli> {
     });
     BildirimYoneticisi.duyuruKontrolEtVeBildir(yeniDuyuruMap);
     if (yeniServis != null) {
+      SharedPreferences.getInstance().then((prefs) {
+        prefs.setString('balsuyu_aktif_rol', 'sofor');
+        prefs.setString('balsuyu_ogr_plaka', yeniServis.plaka);
+      });
+      fcmKonulariniGuncelle(
+        rol: 'sofor',
+        plaka: yeniServis.plaka,
+      );
       BildirimYoneticisi.hareketOnayiKontrolEtVeBildir(
         yeniServis.plaka,
         yeniSrvDurum,
@@ -4594,6 +4654,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
         prefs.setString('balsuyu_aktif_rol', 'ogretmen');
         prefs.setString('balsuyu_nobet_gunu', seciliOgretmen!.gun);
       });
+      fcmKonulariniGuncelle(rol: 'ogretmen');
       BildirimYoneticisi.nobetciBildiriminiPlanla(
         seciliOgretmen!.gun,
         yeniSaatMap,
@@ -4689,6 +4750,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     if (prefs.getString('balsuyu_aktif_rol') == 'ogretmen') {
       await prefs.remove('balsuyu_aktif_rol');
     }
+    await fcmCikisTemizle(rol: 'ogretmen');
     await BildirimYoneticisi.nobetciBildirimIptal();
     if (!mounted) return;
     setState(() {
