@@ -301,14 +301,73 @@ function saatMetniGecerliMi(saatStr) {
   return h >= 0 && h <= 23 && d >= 0 && d <= 59;
 }
 
+function duyurulariGetir() {
+  var props = PropertiesService.getScriptProperties();
+  var rawList = props.getProperty('AKTIF_DUYURULAR_JSON');
+  var liste = [];
+  if (rawList) {
+    try {
+      var parsed = JSON.parse(rawList);
+      if (Array.isArray(parsed)) {
+        for (var i = 0; i < parsed.length; i++) {
+          var item = parsed[i];
+          if (item && item.metin && item.metin.toString().trim() !== '') {
+            if (!item.id) item.id = 'DUY_' + i + '_' + (item.saat || '');
+            if (!item.hedef) item.hedef = 'TUM';
+            if (!item.hedefNorm) {
+              item.hedefNorm = (item.hedef === 'TUM') ? 'TUM' : normalizePlaka(item.hedef);
+            }
+            liste.push(item);
+          }
+        }
+      }
+    } catch (e) {}
+  }
+  if (liste.length === 0) {
+    var rawTek = props.getProperty('AKTIF_DUYURU_JSON');
+    if (rawTek) {
+      try {
+        var d = JSON.parse(rawTek);
+        if (d && d.metin && d.metin.toString().trim() !== '') {
+          if (!d.id) d.id = 'DUY_ESKI';
+          if (!d.hedef) d.hedef = 'TUM';
+          if (!d.hedefNorm) d.hedefNorm = (d.hedef === 'TUM') ? 'TUM' : normalizePlaka(d.hedef);
+          liste.push(d);
+        }
+      } catch (e) {}
+    }
+  }
+  return liste;
+}
+
+function duyurulariKaydet(liste) {
+  var props = PropertiesService.getScriptProperties();
+  var temiz = Array.isArray(liste) ? liste.slice(0, 20) : [];
+  if (temiz.length === 0) {
+    props.deleteProperty('AKTIF_DUYURULAR_JSON');
+    props.deleteProperty('AKTIF_DUYURU_JSON');
+  } else {
+    props.setProperty('AKTIF_DUYURULAR_JSON', JSON.stringify(temiz));
+    props.setProperty('AKTIF_DUYURU_JSON', JSON.stringify(temiz[0]));
+  }
+}
+
+function duyurulariFiltrele(tumListe, plaka) {
+  var pNorm = normalizePlaka(plaka || '');
+  var sonuc = [];
+  for (var i = 0; i < tumListe.length; i++) {
+    var d = tumListe[i];
+    var hNorm = (d.hedefNorm || 'TUM').toString().toUpperCase().trim();
+    if (!hNorm || hNorm === 'TUM' || (pNorm && hNorm === pNorm)) {
+      sonuc.push(d);
+    }
+  }
+  return sonuc;
+}
+
 function duyuruyuGetir() {
-  var raw = PropertiesService.getScriptProperties().getProperty('AKTIF_DUYURU_JSON');
-  if (!raw) return null;
-  try {
-    var d = JSON.parse(raw);
-    if (d && d.metin && d.metin.toString().trim() !== '') return d;
-  } catch (e) {}
-  return null;
+  var liste = duyurulariGetir();
+  return liste.length > 0 ? liste[0] : null;
 }
 
 function sayfaAdiNormalize(ad) {
@@ -1026,7 +1085,8 @@ function roleGoreVeriHazirla(ss, oturum) {
   var ozet = gunlukDurumuHesapla(ss, bugunTarih, ham.ogrenciler);
   var bugunNobetci = bugununNobetcisiniBul(ham.nobetciler, bugunGun);
   var saatAyarlari = saatAyarlariniGetir();
-  var duyuru = duyuruyuGetir();
+  var tumDuyurular = duyurulariGetir();
+  var duyuru = tumDuyurular.length > 0 ? tumDuyurular[0] : null;
   var aktifNobetciBilgi = {
     gun: bugunNobetci.gun,
     ogretmen: bugunNobetci.ogretmen,
@@ -1060,6 +1120,7 @@ function roleGoreVeriHazirla(ss, oturum) {
       aktifNobetci: aktifNobetciBilgi,
       saatAyarlari: saatAyarlari,
       duyuru: duyuru,
+      duyurular: tumDuyurular,
       nobetciler: temizNobet,
       servisler: ham.servisler,
       ogrenciler: temizOgr,
@@ -1076,6 +1137,7 @@ function roleGoreVeriHazirla(ss, oturum) {
 
   if (oturum.rol === 'sofor') {
     var normP = normalizePlaka(oturum.plaka);
+    var soforDuyurular = duyurulariFiltrele(tumDuyurular, normP);
     var soforServisleri = [];
     for (var s = 0; s < ham.servisler.length; s++) {
       if (normalizePlaka(ham.servisler[s].plaka) === normP) {
@@ -1094,7 +1156,8 @@ function roleGoreVeriHazirla(ss, oturum) {
       bugunGun: bugunGun,
       aktifNobetci: aktifNobetciBilgi,
       saatAyarlari: saatAyarlari,
-      duyuru: duyuru,
+      duyuru: soforDuyurular.length > 0 ? soforDuyurular[0] : null,
+      duyurular: soforDuyurular,
       servisler: soforServisleri,
       servisDurumu: ozet.servisDurumlari[normP] || {},
       ogrenciler: soforOgr
@@ -1111,23 +1174,26 @@ function roleGoreVeriHazirla(ss, oturum) {
     }
     var benimServis = [];
     var benimServisDurum = {};
+    var benimPlakaNorm = '';
     if (benimOgr) {
-      var oPlaka = normalizePlaka(benimOgr.plaka);
-      benimServisDurum = ozet.servisDurumlari[oPlaka] || {};
+      benimPlakaNorm = normalizePlaka(benimOgr.plaka);
+      benimServisDurum = ozet.servisDurumlari[benimPlakaNorm] || {};
       for (var z = 0; z < ham.servisler.length; z++) {
-        if (normalizePlaka(ham.servisler[z].plaka) === oPlaka) {
+        if (normalizePlaka(ham.servisler[z].plaka) === benimPlakaNorm) {
           benimServis.push(ham.servisler[z]);
           break;
         }
       }
     }
+    var benimDuyurular = duyurulariFiltrele(tumDuyurular, benimPlakaNorm);
     return {
       basarili: true,
       rol: oturum.rol,
       bugunGun: bugunGun,
       aktifNobetci: aktifNobetciBilgi,
       saatAyarlari: saatAyarlari,
-      duyuru: duyuru,
+      duyuru: benimDuyurular.length > 0 ? benimDuyurular[0] : null,
+      duyurular: benimDuyurular,
       servisler: benimServis,
       servisDurumu: benimServisDurum,
       ogrenciler: benimOgr ? [benimOgr] : []
@@ -1143,9 +1209,10 @@ function doGet(e) {
     var p = (e && e.parameter) ? e.parameter : {};
 
     if (p.islem === 'bildirim_kontrol') {
-      var duyuruB = duyuruyuGetir();
-      var saatAyarB = saatAyarlariniGetir();
       var plakaNormB = normalizePlaka(p.plaka || '');
+      var duyurularB = duyurulariFiltrele(duyurulariGetir(), plakaNormB);
+      var duyuruB = duyurularB.length > 0 ? duyurularB[0] : null;
+      var saatAyarB = saatAyarlariniGetir();
       var srvDurumB = {};
       if (plakaNormB) {
         var bugunTarihB = bugunTarihStr();
@@ -1155,6 +1222,7 @@ function doGet(e) {
       return jsonYanit({
         basarili: true,
         duyuru: duyuruB,
+        duyurular: duyurularB,
         saatAyarlari: saatAyarB,
         servisDurumu: srvDurumB
       });
@@ -1557,29 +1625,63 @@ function doPost(e) {
       if (!dMetin) {
         return jsonYanit({ basarili: false, hata: 'Duyuru metni boş bırakılamaz.' });
       }
+      var hamHedef = (data.hedef || 'TUM').toString().trim();
+      var hedefNorm = (!hamHedef || hamHedef.toUpperCase() === 'TUM' || hamHedef.indexOf('Tüm Okul') !== -1)
+        ? 'TUM'
+        : normalizePlaka(hamHedef);
+      var hedefGoster = (hedefNorm === 'TUM') ? 'TUM' : hamHedef;
+
       var dObj = {
+        id: 'DUY_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
         metin: dMetin,
         onem: (data.onem === 'acil') ? 'acil' : 'normal',
+        hedef: hedefGoster,
+        hedefNorm: hedefNorm,
         yazar: oturum.kullanici || 'Okul Yönetimi',
         tarih: bugunTarihStr(),
         saat: simdiSaatStr()
       };
-      PropertiesService.getScriptProperties().setProperty('AKTIF_DUYURU_JSON', JSON.stringify(dObj));
+      var mevcutDuyurular = duyurulariGetir();
+      mevcutDuyurular.unshift(dObj);
+      duyurulariKaydet(mevcutDuyurular);
+
       var dAcilMi = dObj.onem === 'acil';
-      var dImza = dObj.tarih + '|' + dObj.saat + '|' + dObj.metin;
+      var dImza = dObj.id + '|' + dObj.tarih + '|' + dObj.saat + '|' + dObj.metin;
+      var fcmKonu = (hedefNorm === 'TUM') ? 'balsuyu_tum' : fcmPlakaKonusu(hedefNorm);
+      var fcmBaslik = (hedefNorm === 'TUM')
+        ? (dAcilMi ? '🚨 ACİL DUYURU — Balsuyu MTAL' : '📢 Balsuyu MTAL Duyuru')
+        : (dAcilMi ? ('🚨 ACİL DUYURU (' + hedefGoster + ')') : ('📢 Servis Duyurusu (' + hedefGoster + ')'));
       var fcmOk = fcmKonuyaBildirimGonder(
-        'balsuyu_tum',
-        dAcilMi ? '🚨 ACİL DUYURU — Balsuyu MTAL' : '📢 Balsuyu MTAL Duyuru',
+        fcmKonu,
+        fcmBaslik,
         dObj.metin,
         dAcilMi,
-        { tur: 'duyuru', imza: dImza }
+        { tur: 'duyuru', imza: dImza, hedef: hedefNorm, duyuruId: dObj.id }
       );
-      return jsonYanit({ basarili: true, mesaj: 'DUYURU_YAYINLANDI', duyuru: dObj, fcmGonderildi: fcmOk });
+      return jsonYanit({
+        basarili: true,
+        mesaj: 'DUYURU_YAYINLANDI',
+        duyuru: dObj,
+        duyurular: duyurulariGetir(),
+        fcmGonderildi: fcmOk
+      });
     }
 
     if (islem === 'DUYURU_KALDIR') {
-      PropertiesService.getScriptProperties().deleteProperty('AKTIF_DUYURU_JSON');
-      return jsonYanit({ basarili: true, mesaj: 'DUYURU_KALDIRILDI' });
+      var hedefId = (data.duyuruId || '').toString().trim();
+      if (hedefId && data.hepsi !== true) {
+        var listeK = duyurulariGetir();
+        var kalan = [];
+        for (var di = 0; di < listeK.length; di++) {
+          if ((listeK[di].id || '') !== hedefId) {
+            kalan.push(listeK[di]);
+          }
+        }
+        duyurulariKaydet(kalan);
+        return jsonYanit({ basarili: true, mesaj: 'DUYURU_KALDIRILDI', duyurular: kalan });
+      }
+      duyurulariKaydet([]);
+      return jsonYanit({ basarili: true, mesaj: 'TUM_DUYURULAR_KALDIRILDI', duyurular: [] });
     }
 
     if (islem === 'OGRENCI_EKLE') {

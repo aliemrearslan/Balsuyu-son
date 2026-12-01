@@ -198,6 +198,9 @@ class BalsuyuYonetimApp(ctk.CTk):
         self.nobetciler = []
         self.saat_ayarlari = dict(VARSAYILAN_SAAT_AYARLARI)
         self.aktif_duyuru = None
+        self.aktif_duyurular = []
+        self._son_duyuru_liste_imzasi = None
+        self._son_duyuru_hedef_secenekleri = []
         self.guvenlik_uyarilari = []
 
         self.secili_plaka = None
@@ -1235,53 +1238,90 @@ class BalsuyuYonetimApp(ctk.CTk):
         self.lbl_saat_kayit_durum = ctk.CTkLabel(saat_kart, text="", font=ctk.CTkFont(size=11, weight="bold"))
         self.lbl_saat_kayit_durum.pack(pady=(0, 8))
 
-        # 2. Okul Duyuru Kartı
+        # 2. Okul & Plaka Bazlı Canlı Duyuru Kartı
         duyuru_kart = ctk.CTkFrame(sol, fg_color="#FFFFFF", border_color="#CBD5E1", border_width=1, corner_radius=12)
         duyuru_kart.pack(fill="both", expand=True)
 
         ctk.CTkLabel(
             duyuru_kart,
-            text="📢 Okul Geneli Canlı Duyuru Bandı",
-            font=ctk.CTkFont(size=14, weight="bold"),
+            text="📢 Canlı Duyuru & Plaka Bazlı Bildirim Yönetimi",
+            font=ctk.CTkFont(size=13, weight="bold"),
             text_color="#0369A1",
-        ).pack(pady=(10, 4))
+        ).pack(pady=(8, 3))
 
-        self.txt_duyuru = ctk.CTkTextbox(
-            duyuru_kart, height=70, fg_color="#F1F5F9", border_color="#94A3B8", border_width=1
+        hedef_satir = ctk.CTkFrame(duyuru_kart, fg_color="transparent")
+        hedef_satir.pack(fill="x", padx=14, pady=(2, 3))
+
+        ctk.CTkLabel(
+            hedef_satir,
+            text="Hedef:",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color="#334155",
+        ).pack(side="left", padx=(0, 6))
+
+        self.combo_duyuru_hedef = ctk.CTkComboBox(
+            hedef_satir,
+            values=["🌐 Tüm Okul (Herkes)"],
+            width=260,
+            fg_color="#F8FAFC",
+            state="readonly",
         )
-        self.txt_duyuru.pack(fill="x", padx=16, pady=4)
-
-        alt_duyuru = ctk.CTkFrame(duyuru_kart, fg_color="transparent")
-        alt_duyuru.pack(fill="x", padx=16, pady=6)
+        self.combo_duyuru_hedef.set("🌐 Tüm Okul (Herkes)")
+        self.combo_duyuru_hedef.pack(side="left", fill="x", expand=True)
 
         self.combo_duyuru_onem = ctk.CTkComboBox(
-            alt_duyuru, values=["Normal Duyuru", "Acil Uyarı"], width=140, fg_color="#F8FAFC"
+            hedef_satir,
+            values=["Normal Duyuru", "Acil Uyarı"],
+            width=125,
+            fg_color="#F8FAFC",
+            state="readonly",
         )
         self.combo_duyuru_onem.set("Normal Duyuru")
-        self.combo_duyuru_onem.pack(side="left")
+        self.combo_duyuru_onem.pack(side="right", padx=(8, 0))
+
+        self.txt_duyuru = ctk.CTkTextbox(
+            duyuru_kart, height=56, fg_color="#F1F5F9", border_color="#94A3B8", border_width=1
+        )
+        self.txt_duyuru.pack(fill="x", padx=14, pady=(2, 4))
+
+        alt_duyuru = ctk.CTkFrame(duyuru_kart, fg_color="transparent")
+        alt_duyuru.pack(fill="x", padx=14, pady=(2, 4))
 
         ctk.CTkButton(
             alt_duyuru,
-            text="📢 Yayınla",
+            text="📢 Duyuru Yayınla",
             fg_color="#0284C7",
             hover_color="#0369A1",
             text_color="white",
-            width=110,
+            width=140,
+            height=30,
             command=self.duyuru_yayinla,
-        ).pack(side="left", padx=8)
+        ).pack(side="left")
 
         ctk.CTkButton(
             alt_duyuru,
-            text="🗑️ Kaldır",
+            text="🗑️ Tümünü Kaldır",
             fg_color="#DC2626",
             hover_color="#B91C1C",
             text_color="white",
-            width=90,
-            command=self.duyuru_kaldir,
+            width=125,
+            height=30,
+            command=lambda: self.duyuru_kaldir(hepsi=True),
         ).pack(side="right")
 
-        self.lbl_duyuru_durum = ctk.CTkLabel(duyuru_kart, text="", font=ctk.CTkFont(size=11, weight="bold"))
-        self.lbl_duyuru_durum.pack(pady=(0, 6))
+        self.lbl_duyuru_durum = ctk.CTkLabel(duyuru_kart, text="", font=ctk.CTkFont(size=10, weight="bold"))
+        self.lbl_duyuru_durum.pack(pady=(0, 2))
+
+        ctk.CTkLabel(
+            duyuru_kart,
+            text="Aktif Duyurular (İstediğinizi tek tek kaldırabilirsiniz):",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color="#475569",
+            anchor="w",
+        ).pack(fill="x", padx=14, pady=(2, 2))
+
+        self.duyuru_liste_frame = ctk.CTkScrollableFrame(duyuru_kart, fg_color="#F8FAFC", height=115)
+        self.duyuru_liste_frame.pack(fill="both", expand=True, padx=14, pady=(0, 8))
 
         # SAĞ SÜTUN: NÖBETÇİ ÇİZELGESİ YÖNETİMİ
         sag = ctk.CTkFrame(dis, fg_color="#FFFFFF", border_color="#CBD5E1", border_width=1, corner_radius=12)
@@ -1381,6 +1421,106 @@ class BalsuyuYonetimApp(ctk.CTk):
                 text=f"❌ {res.get('hata', 'Kaydedilemedi')}", text_color="#DC2626"
             )
 
+    def _duyuru_hedef_seceneklerini_guncelle(self):
+        if not hasattr(self, "combo_duyuru_hedef") or not self.combo_duyuru_hedef.winfo_exists():
+            return
+        secenekler = ["🌐 Tüm Okul (Herkes)"]
+        for s in self.servisler:
+            plk = str(s.get("plaka", "")).strip()
+            hat = str(s.get("hatAdi", "")).strip()
+            if plk:
+                etiket = f"🚌 {plk} — {hat}" if hat else f"🚌 {plk}"
+                secenekler.append(etiket)
+        if secenekler != self._son_duyuru_hedef_secenekleri:
+            mevcut = self.combo_duyuru_hedef.get()
+            self._son_duyuru_hedef_secenekleri = secenekler
+            self.combo_duyuru_hedef.configure(values=secenekler)
+            if mevcut in secenekler:
+                self.combo_duyuru_hedef.set(mevcut)
+            else:
+                self.combo_duyuru_hedef.set(secenekler[0])
+
+    def _duyuru_listesini_doldur(self):
+        if not hasattr(self, "duyuru_liste_frame") or not self.duyuru_liste_frame.winfo_exists():
+            return
+        imza = json.dumps(self.aktif_duyurular, sort_keys=True, ensure_ascii=False)
+        if imza == self._son_duyuru_liste_imzasi:
+            return
+        self._son_duyuru_liste_imzasi = imza
+
+        for w in self.duyuru_liste_frame.winfo_children():
+            w.destroy()
+
+        if not self.aktif_duyurular:
+            ctk.CTkLabel(
+                self.duyuru_liste_frame,
+                text="Şu an yayında aktif duyuru yok.",
+                font=ctk.CTkFont(size=11),
+                text_color="#64748B",
+            ).pack(pady=14)
+            return
+
+        for d in self.aktif_duyurular:
+            acil_mi = d.get("onem") == "acil"
+            hedef = str(d.get("hedef", "TUM") or "TUM").strip()
+            tum_mu = hedef.upper() == "TUM"
+            saat = str(d.get("saat", "") or "")
+            metin = str(d.get("metin", "") or "")
+            d_id = str(d.get("id", "") or "")
+
+            kart = ctk.CTkFrame(
+                self.duyuru_liste_frame,
+                fg_color="#FEF2F2" if acil_mi else "#EFF6FF",
+                border_color="#FCA5A5" if acil_mi else "#93C5FD",
+                border_width=1,
+                corner_radius=8,
+            )
+            kart.pack(fill="x", pady=3, padx=2)
+
+            ust = ctk.CTkFrame(kart, fg_color="transparent")
+            ust.pack(fill="x", padx=8, pady=(5, 2))
+
+            hedef_etiket = "🌐 TÜM OKUL" if tum_mu else f"🚌 {hedef}"
+            ctk.CTkLabel(
+                ust,
+                text=hedef_etiket,
+                fg_color="#0284C7" if tum_mu else "#0F766E",
+                text_color="white",
+                corner_radius=5,
+                padx=6,
+                pady=1,
+                font=ctk.CTkFont(size=10, weight="bold"),
+            ).pack(side="left")
+
+            ctk.CTkLabel(
+                ust,
+                text=f"  {'🚨 ACİL' if acil_mi else '📢 Normal'}  •  {saat}",
+                font=ctk.CTkFont(size=10, weight="bold"),
+                text_color="#991B1B" if acil_mi else "#1E3A8A",
+            ).pack(side="left")
+
+            ctk.CTkButton(
+                ust,
+                text="🗑️ Kaldır",
+                width=68,
+                height=22,
+                fg_color="#DC2626",
+                hover_color="#B91C1C",
+                text_color="white",
+                font=ctk.CTkFont(size=10, weight="bold"),
+                command=lambda did=d_id: self.duyuru_kaldir(duyuru_id=did),
+            ).pack(side="right")
+
+            ctk.CTkLabel(
+                kart,
+                text=metin,
+                font=ctk.CTkFont(size=11),
+                text_color="#0F172A",
+                anchor="w",
+                justify="left",
+                wraplength=430,
+            ).pack(fill="x", padx=8, pady=(0, 6))
+
     def duyuru_yayinla(self):
         if not self.token:
             return
@@ -1389,31 +1529,66 @@ class BalsuyuYonetimApp(ctk.CTk):
             self.lbl_duyuru_durum.configure(text="⚠️ Duyuru metni yazınız.", text_color="#DC2626")
             return
         onem = "acil" if "Acil" in self.combo_duyuru_onem.get() else "normal"
-        self.lbl_duyuru_durum.configure(text="⏳ Yayınlanıyor...", text_color="#0369A1")
+        secilen_hedef = self.combo_duyuru_hedef.get() if hasattr(self, "combo_duyuru_hedef") else "🌐 Tüm Okul (Herkes)"
+        if "Tüm Okul" in secilen_hedef:
+            hedef = "TUM"
+            hedef_bilgi = "tüm okula"
+        else:
+            hedef = secilen_hedef.replace("🚌", "").split("—")[0].strip()
+            hedef_bilgi = f"{hedef} servisine"
+
+        self.lbl_duyuru_durum.configure(text=f"⏳ {hedef_bilgi} yayınlanıyor...", text_color="#0369A1")
 
         def _gonder():
-            res = api_post({"token": self.token, "islem": "DUYURU_YAYINLA", "metin": metin, "onem": onem})
-            self.after(0, lambda: self._duyuru_sonucu(res, "✅ Duyuru tüm ekranlara yayınlandı!"))
+            res = api_post(
+                {
+                    "token": self.token,
+                    "islem": "DUYURU_YAYINLA",
+                    "metin": metin,
+                    "onem": onem,
+                    "hedef": hedef,
+                }
+            )
+            self.after(0, lambda: self._duyuru_sonucu(res, f"✅ Duyuru {hedef_bilgi} anında yayınlandı!", temizle_metin=True))
 
         threading.Thread(target=_gonder, daemon=True).start()
 
-    def duyuru_kaldir(self):
+    def duyuru_kaldir(self, duyuru_id="", hepsi=False):
         if not self.token:
             return
+        if hepsi and len(self.aktif_duyurular) > 1:
+            if not messagebox.askyesno(
+                "Tüm Duyuruları Kaldır",
+                f"Yayındaki {len(self.aktif_duyurular)} duyurunun TAMAMINI kaldırmak istiyor musunuz?",
+            ):
+                return
         self.lbl_duyuru_durum.configure(text="⏳ Kaldırılıyor...", text_color="#0369A1")
+        paket = {"token": self.token, "islem": "DUYURU_KALDIR"}
+        if hepsi or not duyuru_id:
+            paket["hepsi"] = True
+            ok_msg = "✅ Tüm aktif duyurular kaldırıldı."
+        else:
+            paket["duyuruId"] = duyuru_id
+            ok_msg = "✅ Seçilen duyuru kaldırıldı."
 
         def _gonder():
-            res = api_post({"token": self.token, "islem": "DUYURU_KALDIR"})
-            self.after(0, lambda: self._duyuru_sonucu(res, "✅ Aktif duyuru kaldırıldı."))
+            res = api_post(paket)
+            self.after(0, lambda: self._duyuru_sonucu(res, ok_msg))
 
         threading.Thread(target=_gonder, daemon=True).start()
 
-    def _duyuru_sonucu(self, res, ok_mesaj):
+    def _duyuru_sonucu(self, res, ok_mesaj, temizle_metin=False):
         if res.get("yetkisiz"):
             self.oturum_doldu()
             return
         if res.get("basarili"):
             self.bell()
+            if temizle_metin and hasattr(self, "txt_duyuru") and self.txt_duyuru.winfo_exists():
+                self.txt_duyuru.delete("1.0", "end")
+            if isinstance(res.get("duyurular"), list):
+                self.aktif_duyurular = res["duyurular"]
+                self.aktif_duyuru = self.aktif_duyurular[0] if self.aktif_duyurular else None
+                self._duyuru_listesini_doldur()
             self.lbl_duyuru_durum.configure(text=ok_mesaj, text_color="#166534")
             self.verileri_cek_arkaplan()
         else:
@@ -1459,6 +1634,13 @@ class BalsuyuYonetimApp(ctk.CTk):
         self.nobetciler = veri.get("nobetciler", []) or []
         self.gunluk_durum = veri.get("gunlukDurum", {}) or {}
         self.aktif_duyuru = veri.get("duyuru", None)
+        raw_duyurular = veri.get("duyurular", None)
+        if isinstance(raw_duyurular, list):
+            self.aktif_duyurular = [d for d in raw_duyurular if isinstance(d, dict) and d.get("metin")]
+        elif isinstance(self.aktif_duyuru, dict) and self.aktif_duyuru.get("metin"):
+            self.aktif_duyurular = [self.aktif_duyuru]
+        else:
+            self.aktif_duyurular = []
         self.guvenlik_uyarilari = veri.get("guvenlikUyarilari", []) or []
         if isinstance(veri.get("saatAyarlari"), dict):
             self.saat_ayarlari = veri["saatAyarlari"]
@@ -1612,15 +1794,21 @@ class BalsuyuYonetimApp(ctk.CTk):
                 text_color="#9A3412",
             )
 
-        # 2. Aktif Duyuru Bandı
-        if isinstance(self.aktif_duyuru, dict) and self.aktif_duyuru.get("metin"):
-            acil_mi = self.aktif_duyuru.get("onem") == "acil"
+        # 2. Aktif Duyuru Bandı + Yönetim Listesi
+        self._duyuru_hedef_seceneklerini_guncelle()
+        self._duyuru_listesini_doldur()
+        if self.aktif_duyurular:
+            son_d = self.aktif_duyurular[0]
+            acil_mi = any(d.get("onem") == "acil" for d in self.aktif_duyurular)
+            hedef = str(son_d.get("hedef", "TUM") or "TUM")
+            hedef_ek = "TÜM OKUL" if hedef.upper() == "TUM" else hedef
+            ek_sayi = f"  (+{len(self.aktif_duyurular) - 1} aktif duyuru)" if len(self.aktif_duyurular) > 1 else ""
             self.duyuru_bari.configure(
                 fg_color="#FEE2E2" if acil_mi else "#DBEAFE",
                 border_color="#EF4444" if acil_mi else "#3B82F6",
             )
             self.lbl_duyuru_metin.configure(
-                text=f"📢 DUYURU ({self.aktif_duyuru.get('saat', '')}): {self.aktif_duyuru.get('metin')}",
+                text=f"📢 DUYURU [{hedef_ek}] ({son_d.get('saat', '')}): {son_d.get('metin')}{ek_sayi}",
                 text_color="#991B1B" if acil_mi else "#1E3A8A",
             )
             if not self.duyuru_bari.winfo_ismapped():

@@ -118,14 +118,23 @@ class BildirimYoneticisi {
     if (kIsWeb || !_hazir || duyuru == null) return;
     final metin = (duyuru['metin'] ?? '').toString().trim();
     if (metin.isEmpty) return;
-    final imza = '${duyuru['tarih'] ?? ''}|${duyuru['saat'] ?? ''}|$metin';
+    final dId = (duyuru['id'] ?? '').toString().trim();
+    final imza =
+        '${dId.isNotEmpty ? '$dId|' : ''}${duyuru['tarih'] ?? ''}|${duyuru['saat'] ?? ''}|$metin';
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getString('balsuyu_son_duyuru_imza') == imza) return;
     await prefs.setString('balsuyu_son_duyuru_imza', imza);
     final acilMi = duyuru['onem'] == 'acil';
+    final hedef = (duyuru['hedef'] ?? 'TUM').toString().trim();
+    final tumMu = hedef.isEmpty || hedef.toUpperCase() == 'TUM';
+    final baslik = tumMu
+        ? (acilMi ? '🚨 ACİL DUYURU — Balsuyu MTAL' : '📢 Balsuyu MTAL Duyuru')
+        : (acilMi
+            ? '🚨 ACİL DUYURU ($hedef)'
+            : '📢 Servis Duyurusu ($hedef)');
     await anlikBildirimGoster(
       9001,
-      acilMi ? '🚨 ACİL DUYURU — Balsuyu MTAL' : '📢 Balsuyu MTAL Duyuru',
+      baslik,
       metin,
       acil: acilMi,
     );
@@ -576,32 +585,68 @@ int saatMetniDakikaya(dynamic saatStr, int varsayilan) {
   return varsayilan;
 }
 
+List<Map<String, dynamic>> duyurulariCoz(Map<String, dynamic> veri) {
+  final rawList = veri['duyurular'];
+  final List<Map<String, dynamic>> sonuc = [];
+  if (rawList is List) {
+    for (final item in rawList) {
+      if (item is Map && (item['metin'] ?? '').toString().trim().isNotEmpty) {
+        sonuc.add(Map<String, dynamic>.from(item));
+      }
+    }
+  }
+  if (sonuc.isEmpty && veri['duyuru'] is Map) {
+    final tek = Map<String, dynamic>.from(veri['duyuru'] as Map);
+    if ((tek['metin'] ?? '').toString().trim().isNotEmpty) {
+      sonuc.add(tek);
+    }
+  }
+  return sonuc;
+}
+
 Widget duyuruBandiWidget(Map<String, dynamic>? duyuru) {
   if (duyuru == null || (duyuru['metin'] ?? '').toString().trim().isEmpty) {
     return const SizedBox.shrink();
   }
   final acilMi = duyuru['onem'] == 'acil';
   final saat = (duyuru['saat'] ?? '').toString();
+  final hedef = (duyuru['hedef'] ?? 'TUM').toString().trim();
+  final tumMu = hedef.isEmpty || hedef.toUpperCase() == 'TUM';
+  final hedefEtiket = tumMu ? 'TÜM OKUL' : '🚌 $hedef';
   return Container(
     width: double.infinity,
     margin: const EdgeInsets.only(bottom: 6),
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
     decoration: BoxDecoration(
-      color: acilMi ? Colors.red.shade900.withAlpha(220) : Colors.blue.shade900.withAlpha(210),
+      color: acilMi
+          ? Colors.red.shade900.withAlpha(220)
+          : (tumMu
+              ? Colors.blue.shade900.withAlpha(210)
+              : Colors.teal.shade900.withAlpha(220)),
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: acilMi ? Colors.redAccent : Colors.lightBlueAccent),
+      border: Border.all(
+        color: acilMi
+            ? Colors.redAccent
+            : (tumMu ? Colors.lightBlueAccent : Colors.tealAccent),
+      ),
     ),
     child: Row(
       children: [
         Icon(
-          acilMi ? Icons.campaign_rounded : Icons.notifications_active_rounded,
-          color: acilMi ? Colors.amberAccent : Colors.lightBlueAccent,
+          acilMi
+              ? Icons.campaign_rounded
+              : (tumMu
+                  ? Icons.notifications_active_rounded
+                  : Icons.directions_bus_rounded),
+          color: acilMi
+              ? Colors.amberAccent
+              : (tumMu ? Colors.lightBlueAccent : Colors.tealAccent),
           size: 18,
         ),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            'DUYURU${saat.isNotEmpty ? ' ($saat)' : ''}: ${duyuru['metin']}',
+            '[$hedefEtiket]${saat.isNotEmpty ? ' ($saat)' : ''}: ${duyuru['metin']}',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 11,
@@ -611,6 +656,14 @@ Widget duyuruBandiWidget(Map<String, dynamic>? duyuru) {
         ),
       ],
     ),
+  );
+}
+
+Widget duyurularBandiWidget(List<Map<String, dynamic>> duyurular) {
+  if (duyurular.isEmpty) return const SizedBox.shrink();
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    children: duyurular.map((d) => duyuruBandiWidget(d)).toList(),
   );
 }
 
@@ -1107,6 +1160,7 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
   Map<String, String> servisDurumu = {};
   Map<String, dynamic> saatAyarlari = {};
   Map<String, dynamic>? duyuru;
+  List<Map<String, dynamic>> duyurular = [];
   int kuyrukSayisi = 0;
   String aktifNobetciAd = 'Öğretmen';
   bool yukleniyor = false;
@@ -1187,14 +1241,15 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
     final rawDuyuru = veri['duyuru'];
     final yeniSaatMap =
         rawSaat is Map ? Map<String, dynamic>.from(rawSaat) : saatAyarlari;
-    final yeniDuyuruMap =
-        rawDuyuru is Map ? Map<String, dynamic>.from(rawDuyuru) : null;
+    final yeniDuyurular = duyurulariCoz(veri);
+    final yeniDuyuruMap = yeniDuyurular.isNotEmpty ? yeniDuyurular.first : null;
     setState(() {
       girisYapanOgrenci = ogrList.isNotEmpty ? ogrList.first : null;
       ogrenciServisi = srvList.isNotEmpty ? srvList.first : null;
       servisDurumu = yeniSrvDurum;
       saatAyarlari = yeniSaatMap;
       duyuru = yeniDuyuruMap;
+      duyurular = yeniDuyurular;
       aktifNobetciAd = aktifNobetciAdiniCoz(veri);
     });
     BildirimYoneticisi.duyuruKontrolEtVeBildir(yeniDuyuruMap);
@@ -2074,7 +2129,7 @@ class _OgrenciNfcEkraniState extends State<OgrenciNfcEkrani> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    duyuruBandiWidget(duyuru),
+                    duyurularBandiWidget(duyurular),
                     soforUyariBandiWidget(servisDurumu),
                     kuyrukBandiWidget(kuyrukSayisi, () => _kuyruguKontrolEt()),
                     Container(
@@ -2428,6 +2483,7 @@ class _VeliPaneliState extends State<VeliPaneli> {
   ServisHatti? ogrenciServisi;
   Map<String, String> servisDurumu = {};
   Map<String, dynamic>? duyuru;
+  List<Map<String, dynamic>> duyurular = [];
   String aktifNobetciAd = 'Öğretmen';
   bool yukleniyor = false;
   Timer? otoYenileyici;
@@ -2465,13 +2521,14 @@ class _VeliPaneliState extends State<VeliPaneli> {
       });
     }
     final rawDuyuru = veri['duyuru'];
-    final yeniDuyuruMap =
-        rawDuyuru is Map ? Map<String, dynamic>.from(rawDuyuru) : null;
+    final yeniDuyurular = duyurulariCoz(veri);
+    final yeniDuyuruMap = yeniDuyurular.isNotEmpty ? yeniDuyurular.first : null;
     setState(() {
       veliOgrencisi = ogrList.isNotEmpty ? ogrList.first : null;
       ogrenciServisi = srvList.isNotEmpty ? srvList.first : null;
       servisDurumu = yeniSrvDurum;
       duyuru = yeniDuyuruMap;
+      duyurular = yeniDuyurular;
       aktifNobetciAd = aktifNobetciAdiniCoz(veri);
     });
     BildirimYoneticisi.duyuruKontrolEtVeBildir(yeniDuyuruMap);
@@ -2773,7 +2830,7 @@ class _VeliPaneliState extends State<VeliPaneli> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              duyuruBandiWidget(duyuru),
+              duyurularBandiWidget(duyurular),
               soforUyariBandiWidget(servisDurumu),
               if (veliOgrencisi!.izinli.isNotEmpty)
                 Container(
@@ -3013,6 +3070,7 @@ class _SoforPaneliState extends State<SoforPaneli> {
   Map<String, String> servisDurumu = {};
   Map<String, dynamic>? aktifNobetci;
   Map<String, dynamic>? duyuru;
+  List<Map<String, dynamic>> duyurular = [];
   String seciliFiltre = 'tumu';
   bool yukleniyor = false;
   bool islemYapiliyor = false;
@@ -3053,8 +3111,8 @@ class _SoforPaneliState extends State<SoforPaneli> {
       });
     }
     final rawDuyuru = veri['duyuru'];
-    final yeniDuyuruMap =
-        rawDuyuru is Map ? Map<String, dynamic>.from(rawDuyuru) : null;
+    final yeniDuyurular = duyurulariCoz(veri);
+    final yeniDuyuruMap = yeniDuyurular.isNotEmpty ? yeniDuyurular.first : null;
     final rawNobet = veri['aktifNobetci'];
     final yeniNobetMap =
         rawNobet is Map ? Map<String, dynamic>.from(rawNobet) : null;
@@ -3064,6 +3122,7 @@ class _SoforPaneliState extends State<SoforPaneli> {
       servisDurumu = yeniSrvDurum;
       aktifNobetci = yeniNobetMap;
       duyuru = yeniDuyuruMap;
+      duyurular = yeniDuyurular;
     });
     BildirimYoneticisi.duyuruKontrolEtVeBildir(yeniDuyuruMap);
     if (yeniServis != null) {
@@ -3789,7 +3848,7 @@ class _SoforPaneliState extends State<SoforPaneli> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Column(
                 children: [
-                  duyuruBandiWidget(duyuru),
+                  duyurularBandiWidget(duyurular),
                   soforUyariBandiWidget(servisDurumu),
 
                   // 1. ÖĞRETMEN QR HAREKET ONAYI DURUM BANDI
@@ -4430,6 +4489,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   String gorevSaati = '';
   Map<String, Map<String, String>> servisDurumlari = {};
   Map<String, dynamic>? duyuru;
+  List<Map<String, dynamic>> duyurular = [];
   List<Map<String, dynamic>> guvenlikUyarilari = [];
   int kuyrukSayisi = 0;
   bool sunucuTopluDestekli = false;
@@ -4620,8 +4680,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
 
     final rawDuyuru = veri['duyuru'];
     final rawSaat = veri['saatAyarlari'];
-    final yeniDuyuruMap =
-        rawDuyuru is Map ? Map<String, dynamic>.from(rawDuyuru) : null;
+    final yeniDuyurular = duyurulariCoz(veri);
+    final yeniDuyuruMap = yeniDuyurular.isNotEmpty ? yeniDuyurular.first : null;
     final yeniSaatMap =
         rawSaat is Map ? Map<String, dynamic>.from(rawSaat) : <String, dynamic>{};
     final rawGuvenlik = veri['guvenlikUyarilari'];
@@ -4641,6 +4701,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
       gorevSaati = gSaati;
       servisDurumlari = yeniDurumlar;
       duyuru = yeniDuyuruMap;
+      duyurular = yeniDuyurular;
       guvenlikUyarilari = yeniGuvenlik;
       if (veri['topluDestekli'] == true) {
         sunucuTopluDestekli = true;
@@ -5834,7 +5895,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                     padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
                     child: Column(
                       children: [
-                        duyuruBandiWidget(duyuru),
+                        duyurularBandiWidget(duyurular),
                         soforUyariBandiWidget(durumMap),
                         if (soforSayimSaat.isNotEmpty && !aksamHareket)
                           Container(
