@@ -166,12 +166,16 @@ jobs:
           name: balsuyu-servis-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
-      # 2. iPhone Web Derleme
+      # 2. iPhone Web Derleme (Safari önbellek takılması yok + yerel CanvasKit + açılış ekranı)
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:
           enablement: true
-      - run: flutter build web --release --base-href "/Balsuyu-son/"
+      - run: |
+          if [ -f web_index.html ]; then
+            cp web_index.html web/index.html
+          fi
+      - run: flutter build web --release --base-href "/Balsuyu-son/" --pwa-strategy=none --no-web-resources-cdn
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
