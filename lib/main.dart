@@ -4495,9 +4495,25 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   bool sunucuTopluDestekli = false;
   final List<Map<String, dynamic>> _bekleyenTopluKayitlar = [];
   final Map<String, Map<String, dynamic>> _yerelAdimOnbellek = {};
+  final Map<String, Set<String>> _servisteYokSecilenler = {};
   Timer? _topluGonderTimer;
   bool _topluGonderiliyor = false;
   DateTime? _sonHizliDokunus;
+
+  Set<String> _yokSeti(String normP) =>
+      _servisteYokSecilenler.putIfAbsent(normP, () => <String>{});
+
+  void _servisteYokDegistir(String normP, Ogrenci ogr) {
+    setState(() {
+      final set = _yokSeti(normP);
+      if (set.contains(ogr.id)) {
+        set.remove(ogr.id);
+      } else {
+        set.add(ogr.id);
+      }
+      _sonHizliDokunus = DateTime.now();
+    });
+  }
 
   bool get _hizliIslemAktif {
     if (_bekleyenTopluKayitlar.isNotEmpty || _topluGonderiliyor) return true;
@@ -4824,6 +4840,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   Future<void> _qrKameraAc({
     required bool sabahMi,
     required ServisHatti aktifServis,
+    List<String> gelmeyenler = const [],
+    bool kalanlarBindi = false,
   }) async {
     final sonuc = await Navigator.push<Map<String, dynamic>>(
       context,
@@ -4852,12 +4870,16 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
       sabahMi: sabahMi,
       aktifServis: hedefServis,
       qrIleMi: sonuc['qr'] == true,
+      gelmeyenler: gelmeyenler,
+      kalanlarBindi: kalanlarBindi,
     );
   }
 
   void servisQrPenceresiAc({
     required bool sabahMi,
     required ServisHatti aktifServis,
+    List<String> gelmeyenler = const [],
+    bool kalanlarBindi = false,
   }) {
     final plaka = aktifServis.plaka;
     showModalBottomSheet(
@@ -4919,6 +4941,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                 _qrKameraAc(
                   sabahMi: sabahMi,
                   aktifServis: aktifServis,
+                  gelmeyenler: gelmeyenler,
+                  kalanlarBindi: kalanlarBindi,
                 );
               },
             ),
@@ -4940,6 +4964,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                   sabahMi: sabahMi,
                   aktifServis: aktifServis,
                   qrIleMi: false,
+                  gelmeyenler: gelmeyenler,
+                  kalanlarBindi: kalanlarBindi,
                 );
               },
             ),
@@ -4954,15 +4980,21 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     required bool sabahMi,
     required ServisHatti aktifServis,
     required bool qrIleMi,
+    List<String> gelmeyenler = const [],
+    bool kalanlarBindi = false,
   }) async {
     if (token == null || islemYapiliyor) return;
+    if (_bekleyenTopluKayitlar.isNotEmpty) {
+      await _topluKayitlariGonder();
+    }
+    if (!mounted) return;
     setState(() => islemYapiliyor = true);
 
     final plaka = aktifServis.plaka;
     final normP = normalizePlaka(plaka);
     final yontemStr = qrIleMi ? 'QR Okutuldu' : 'Manuel (Öğretmen)';
 
-    final res = await apiPost({
+    final paket = <String, dynamic>{
       'token': token,
       'plaka': plaka,
       'koy': aktifServis.guzergah,
@@ -4971,7 +5003,13 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
       'islem': sabahMi ? 'SERVIS_SABAH_GELDI' : 'SERVIS_AKSAM_HAREKET',
       'yontem': yontemStr,
       'ogretmen': seciliOgretmen?.adSoyad ?? 'Nöbetçi',
-    });
+    };
+    if (!sabahMi && (gelmeyenler.isNotEmpty || kalanlarBindi)) {
+      paket['gelmeyenler'] = gelmeyenler;
+      paket['kalanlarBindi'] = kalanlarBindi;
+    }
+
+    final res = await apiPost(paket);
     if (!mounted) return;
     setState(() => islemYapiliyor = false);
 
@@ -4991,6 +5029,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
         } else {
           servisDurumlari[normP]!['aksamHareket'] =
               '$saat (${qrIleMi ? 'QR' : 'MANUEL'})';
+          _servisteYokSecilenler.remove(normP);
         }
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -5004,6 +5043,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
           ),
         ),
       );
+      if (!sabahMi && (gelmeyenler.isNotEmpty || kalanlarBindi)) {
+        verileriYenile(sessiz: true);
+      }
     } else if (res['yetkisiz'] == true) {
       await _yetkisizKontrol(res);
     } else {
@@ -5019,12 +5061,239 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     }
   }
 
+  void _sabahYoklamaBitirOnayAc(ServisHatti aktifServis) {
+    final normP = normalizePlaka(aktifServis.plaka);
+    final yokSet = _yokSeti(normP);
+    final izinliOlmayan = aktifServis.ogrenciler
+        .where((o) => o.izinli != 'TUM_GUN' && o.izinli != 'SABAH')
+        .toList();
+    final gelmeyenler =
+        izinliOlmayan.where((o) => yokSet.contains(o.id)).toList();
+    final geldiOlacaklar = izinliOlmayan
+        .where((o) => !yokSet.contains(o.id) && o.adim < 2)
+        .toList();
+    final zatenInenler = izinliOlmayan
+        .where((o) => !yokSet.contains(o.id) && o.adim >= 2)
+        .toList();
+    final toplamGeldi = geldiOlacaklar.length + zatenInenler.length;
+
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: const Color(0xFF1E293B),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.fact_check_rounded,
+                color: Colors.tealAccent, size: 24),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Sabah Yoklamasını Bitir (${aktifServis.plaka})',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade900.withAlpha(90),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.greenAccent.withAlpha(120)),
+                ),
+                child: Text(
+                  '✅ Okula Geldi / İndi Onaylanacak: $toplamGeldi öğrenci'
+                  '${geldiOlacaklar.isNotEmpty ? ' (${geldiOlacaklar.length} öğrenci şimdi otomatik GELDİ yapılacak)' : ''}',
+                  style: const TextStyle(
+                    color: Colors.greenAccent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (gelmeyenler.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.blueGrey.shade800,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    'Eksik (❌) işaretlenen öğrenci yok — listedeki diğer tüm öğrenciler GELDİ olarak onaylanacak.',
+                    style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                  ),
+                )
+              else ...[
+                Text(
+                  '❌ Serviste Yok / Gelmeyenler (${gelmeyenler.length} öğrenci):',
+                  style: const TextStyle(
+                    color: Colors.redAccent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...gelmeyenler.map(
+                  (ogr) => Container(
+                    margin: const EdgeInsets.only(bottom: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade900.withAlpha(95),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.cancel_rounded,
+                            color: Colors.redAccent, size: 16),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${ogr.adSoyad} (${ogr.sinif})',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('İptal', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.teal.shade700,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.check_circle, size: 16),
+            label: const Text('Onayla ve Bitir'),
+            onPressed: () {
+              Navigator.pop(c);
+              _sabahTamamGonder(
+                aktifServis,
+                gelmeyenler: gelmeyenler.map((o) => o.id).toList(),
+                kalanlarGeldi: true,
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _sabahTamamGonder(
+    ServisHatti aktifServis, {
+    required List<String> gelmeyenler,
+    required bool kalanlarGeldi,
+  }) async {
+    if (token == null) return;
+    if (_bekleyenTopluKayitlar.isNotEmpty) {
+      await _topluKayitlariGonder();
+    }
+    if (!mounted) return;
+    final normP = normalizePlaka(aktifServis.plaka);
+    setState(() => islemYapiliyor = true);
+    final res = await apiPost({
+      'token': token,
+      'plaka': aktifServis.plaka,
+      'koy': aktifServis.guzergah,
+      'adSoyad': 'Şoför: ${aktifServis.soforAdi}',
+      'sinif': '-',
+      'islem': 'SERVIS_SABAH_TAMAM',
+      'yontem': 'Öğretmen Onayı',
+      'ogretmen': seciliOgretmen?.adSoyad ?? 'Nöbetçi',
+      'gelmeyenler': gelmeyenler,
+      'kalanlarGeldi': kalanlarGeldi,
+    });
+    if (!mounted) return;
+    setState(() => islemYapiliyor = false);
+    if (res['basarili'] == true) {
+      final now = DateTime.now();
+      final s = (res['saat'] != null && res['saat'].toString().isNotEmpty)
+          ? res['saat'].toString()
+          : '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+      final yokSet = gelmeyenler.toSet();
+      setState(() {
+        servisDurumlari.putIfAbsent(
+          normP,
+          () => {'sabahGeldi': '', 'sabahTamam': '', 'aksamHareket': ''},
+        );
+        servisDurumlari[normP]!['sabahTamam'] = s;
+        for (final o in aktifServis.ogrenciler) {
+          if (o.izinli == 'TUM_GUN' || o.izinli == 'SABAH') continue;
+          if (yokSet.contains(o.id)) {
+            o.adim = 0;
+            o.durum = 'gelmedi';
+            o.saat = s;
+          } else if (o.adim < 2 && kalanlarGeldi) {
+            o.adim = 2;
+            o.durum = 'indi';
+            o.saat = s;
+          }
+        }
+        _servisteYokSecilenler.remove(normP);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.blue.shade900,
+          content: Text(
+            gelmeyenler.isEmpty
+                ? '✅ ${aktifServis.plaka} Sabah Yoklaması Bitti! Tüm öğrenciler geldi onaylandı ($s).'
+                : '✅ ${aktifServis.plaka} Bitti! ${gelmeyenler.length} eksik işaretlendi, kalanlar geldi onaylandı ($s).',
+          ),
+        ),
+      );
+      verileriYenile(sessiz: true);
+    } else if (res['yetkisiz'] == true) {
+      await _yetkisizKontrol(res);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade900,
+          content: Text((res['hata'] ?? 'Kayıt gönderilemedi.').toString()),
+        ),
+      );
+    }
+  }
+
   void aksamCikisKontrolEt(ServisHatti aktifServis) {
+    final normP = normalizePlaka(aktifServis.plaka);
+    final yokSet = _yokSeti(normP);
     final sabahGelenler = aktifServis.ogrenciler
         .where((o) => o.adim >= 2 && o.izinli != 'TUM_GUN' && o.izinli != 'AKSAM')
         .toList();
-    final aksamBinmeyenler = sabahGelenler.where((o) => o.adim < 3).toList();
-    if (aksamBinmeyenler.isNotEmpty) {
+    final yokSecilenler =
+        sabahGelenler.where((o) => yokSet.contains(o.id)).toList();
+    final otomatikBinecekler = sabahGelenler
+        .where((o) => !yokSet.contains(o.id) && o.adim < 3)
+        .toList();
+
+    if (yokSecilenler.isNotEmpty || otomatikBinecekler.isNotEmpty) {
+      final listeGoster =
+          yokSecilenler.isNotEmpty ? yokSecilenler : otomatikBinecekler;
       showDialog(
         context: context,
         barrierDismissible: false,
@@ -5032,17 +5301,28 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
           backgroundColor: const Color(0xFF1E293B),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.warning_amber_rounded,
-                  color: Colors.redAccent, size: 28),
-              SizedBox(width: 8),
+              Icon(
+                yokSecilenler.isNotEmpty
+                    ? Icons.fact_check_rounded
+                    : Icons.warning_amber_rounded,
+                color: yokSecilenler.isNotEmpty
+                    ? Colors.amberAccent
+                    : Colors.redAccent,
+                size: 26,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'EKSİK ÖĞRENCİ UYARISI!',
+                  yokSecilenler.isNotEmpty
+                      ? 'AKŞAM YOKLAMA ÖZETİ (${aktifServis.plaka})'
+                      : 'EKSİK ÖĞRENCİ UYARISI!',
                   style: TextStyle(
-                    color: Colors.redAccent,
-                    fontSize: 15,
+                    color: yokSecilenler.isNotEmpty
+                        ? Colors.amberAccent
+                        : Colors.redAccent,
+                    fontSize: 14,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -5054,12 +5334,39 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Sabah ${aktifServis.plaka} servisiyle okula gelen ancak şu an serviste olmayan öğrenciler var:',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-                const SizedBox(height: 10),
-                ...aksamBinmeyenler.map(
+                if (yokSecilenler.isNotEmpty) ...[
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade900.withAlpha(90),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '✅ Kalan ${sabahGelenler.length - yokSecilenler.length} öğrenci AKŞAM BİNDİ (Serviste) olarak onaylanacak.',
+                      style: const TextStyle(
+                        color: Colors.greenAccent,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '❌ Serviste Yok İşaretlenenler (${yokSecilenler.length}):',
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ] else
+                  Text(
+                    'Sabah ${aktifServis.plaka} servisiyle okula gelen ancak henüz "Akşam Bindi" görünmeyen öğrenciler (${otomatikBinecekler.length}):',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                const SizedBox(height: 8),
+                ...listeGoster.map(
                   (ogr) => Container(
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.all(8),
@@ -5095,10 +5402,12 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Öğrenci izinli mi veya velisiyle mi ayrıldı?',
-                  style: TextStyle(
+                const SizedBox(height: 8),
+                Text(
+                  yokSecilenler.isNotEmpty
+                      ? 'Yukarıdaki öğrenciler binmedi olarak kaydedilip diğerleri akşam bindi onaylansın mı?'
+                      : 'Tüm bu öğrenciler aslında servisteyse "Hepsi Bindi - Onayla" butonuna basabilirsiniz.',
+                  style: const TextStyle(
                     color: Colors.amberAccent,
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -5112,16 +5421,40 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
               onPressed: () => Navigator.pop(c),
               child: const Text('İptal', style: TextStyle(color: Colors.grey)),
             ),
+            if (yokSecilenler.isEmpty)
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.amberAccent,
+                  side: const BorderSide(color: Colors.amberAccent),
+                ),
+                onPressed: () {
+                  Navigator.pop(c);
+                  servisQrPenceresiAc(
+                    sabahMi: false,
+                    aktifServis: aktifServis,
+                  );
+                },
+                child: const Text('Sadece Hareket Onayla'),
+              ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.amber.shade800,
+                backgroundColor: Colors.teal.shade700,
                 foregroundColor: Colors.white,
               ),
               onPressed: () {
                 Navigator.pop(c);
-                servisQrPenceresiAc(sabahMi: false, aktifServis: aktifServis);
+                servisQrPenceresiAc(
+                  sabahMi: false,
+                  aktifServis: aktifServis,
+                  gelmeyenler: yokSecilenler.map((o) => o.id).toList(),
+                  kalanlarBindi: true,
+                );
               },
-              child: const Text('Bilgimiz Var (İzinli) - Onayla'),
+              child: Text(
+                yokSecilenler.isNotEmpty
+                    ? 'Onayla + Hareket (QR)'
+                    : 'Hepsi Bindi + Hareket (QR)',
+              ),
             ),
           ],
         ),
@@ -5533,23 +5866,59 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     }
   }
 
-  Color _kartRengi(int adim) {
-    if (adim == 1) return const Color(0xFFE0F2FE);
-    if (adim == 2) return const Color(0xFFFFEDD5);
-    if (adim == 3) return const Color(0xFFDCFCE7);
-    if (adim >= 4) return const Color(0xFFCCFBF1);
+  Color _kartRengi(Ogrenci ogr, {bool yokSecili = false}) {
+    if (yokSecili || ogr.durum == 'gelmedi' || ogr.durum == 'aksam_gelmedi') {
+      return const Color(0xFFFEE2E2);
+    }
+    if (ogr.adim == 1) return const Color(0xFFE0F2FE);
+    if (ogr.adim == 2) return const Color(0xFFFFEDD5);
+    if (ogr.adim == 3) return const Color(0xFFDCFCE7);
+    if (ogr.adim >= 4) return const Color(0xFFCCFBF1);
     return Colors.white;
   }
 
-  Color _kartKenarlikRengi(int adim) {
-    if (adim == 1) return Colors.lightBlueAccent;
-    if (adim == 2) return Colors.orangeAccent;
-    if (adim == 3) return Colors.greenAccent;
-    if (adim >= 4) return Colors.teal;
+  Color _kartKenarlikRengi(Ogrenci ogr, {bool yokSecili = false}) {
+    if (yokSecili || ogr.durum == 'gelmedi' || ogr.durum == 'aksam_gelmedi') {
+      return Colors.red.shade600;
+    }
+    if (ogr.adim == 1) return Colors.lightBlueAccent;
+    if (ogr.adim == 2) return Colors.orangeAccent;
+    if (ogr.adim == 3) return Colors.greenAccent;
+    if (ogr.adim >= 4) return Colors.teal;
     return Colors.grey.shade300;
   }
 
-  Widget _ogretmenDurumRozeti(Ogrenci ogr) {
+  Widget _ogretmenDurumRozeti(Ogrenci ogr, {bool yokSecili = false}) {
+    if (yokSecili) {
+      return const Text(
+        '❌ SERVİSTE YOK SEÇİLDİ (Bitirince Gelmedi Kaydedilir)',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFFB91C1C),
+        ),
+      );
+    }
+    if (ogr.durum == 'gelmedi') {
+      return Text(
+        '❌ Gelmedi (Sabah Serviste Yok)${ogr.saat.isNotEmpty ? ' • ${ogr.saat}' : ''}',
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFFB91C1C),
+        ),
+      );
+    }
+    if (ogr.durum == 'aksam_gelmedi') {
+      return Text(
+        '❌ Akşam Binmedi (Serviste Yok)${ogr.saat.isNotEmpty ? ' • ${ogr.saat}' : ''}',
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFFB91C1C),
+        ),
+      );
+    }
     if (ogr.adim == 1) {
       return Text(
         '1. Sabah Bindi: ${ogr.saat}',
@@ -6181,7 +6550,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                           label: Text(
                             sabahTamam
                                 ? '2. Bitti ($sabahTamamSaat)'
-                                : '2. Sabah Bitti',
+                                : (_yokSeti(normPlaka).isNotEmpty
+                                    ? '2. Bitir (${_yokSeti(normPlaka).length} Yok)'
+                                    : '2. Sabah Bitti'),
                             style: const TextStyle(
                                 fontSize: 9, fontWeight: FontWeight.bold),
                           ),
@@ -6189,68 +6560,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                   sabahTamam ||
                                   islemYapiliyor)
                               ? null
-                              : () async {
-                                  if (token == null) return;
-                                  if (_bekleyenTopluKayitlar.isNotEmpty) {
-                                    await _topluKayitlariGonder();
-                                  }
-                                  if (!mounted) return;
-                                  setState(() => islemYapiliyor = true);
-                                  final res = await apiPost({
-                                    'token': token,
-                                    'plaka': aktifServis.plaka,
-                                    'koy': aktifServis.guzergah,
-                                    'adSoyad': 'Şoför: ${aktifServis.soforAdi}',
-                                    'sinif': '-',
-                                    'islem': 'SERVIS_SABAH_TAMAM',
-                                    'yontem': 'Öğretmen Onayı',
-                                    'ogretmen':
-                                        seciliOgretmen?.adSoyad ?? 'Nöbetçi',
-                                  });
-                                  if (!mounted) return;
-                                  setState(() => islemYapiliyor = false);
-                                  if (res['basarili'] == true) {
-                                    final now = DateTime.now();
-                                    final s = (res['saat'] != null &&
-                                            res['saat'].toString().isNotEmpty)
-                                        ? res['saat'].toString()
-                                        : '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-                                    setState(() {
-                                      servisDurumlari.putIfAbsent(
-                                        normPlaka,
-                                        () => {
-                                          'sabahGeldi': '',
-                                          'sabahTamam': '',
-                                          'aksamHareket': '',
-                                        },
-                                      );
-                                      servisDurumlari[normPlaka]!['sabahTamam'] =
-                                          s;
-                                    });
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        backgroundColor: Colors.blue.shade900,
-                                        content: Text(
-                                          '${aktifServis.plaka} Sabah İndirme Bitti! ($s)',
-                                        ),
-                                      ),
-                                    );
-                                    verileriYenile(sessiz: true);
-                                  } else if (res['yetkisiz'] == true) {
-                                    await _yetkisizKontrol(res);
-                                  } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        backgroundColor: Colors.red.shade900,
-                                        content: Text(
-                                          (res['hata'] ??
-                                                  'Kayıt gönderilemedi.')
-                                              .toString(),
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
+                              : () => _sabahYoklamaBitirOnayAc(aktifServis),
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -6411,6 +6721,55 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                       ],
                     ),
                   ),
+                if (_yokSeti(normPlaka).isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    margin:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEE2E2),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.red.shade600, width: 1.2),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.cancel_rounded,
+                            size: 16, color: Colors.red.shade800),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '❌ Serviste Yok (${_yokSeti(normPlaka).length}): '
+                            '${aktifServis.ogrenciler.where((o) => _yokSeti(normPlaka).contains(o.id)).map((o) => o.adSoyad).join(', ')} '
+                            '• "${sabahTamam ? '3. Hareket' : '2. Sabah Bitti'}" dediğinizde kalanlar otomatik onaylanır.',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.red.shade900,
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => setState(() {
+                            _servisteYokSecilenler.remove(normPlaka);
+                          }),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: Text(
+                              'Temizle',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red.shade900,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Expanded(
                   child: arananOgrenciler.isEmpty
                       ? const Center(
@@ -6432,16 +6791,29 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                             final sinifKisa = ogr.sinif.isNotEmpty
                                 ? ogr.sinif.split('/')[0]
                                 : '-';
+                            final bool yokSecili = !baskaServisteMi &&
+                                _yokSeti(normPlaka).contains(ogr.id);
+                            final bool yokButonuGoster = !baskaServisteMi &&
+                                ogr.izinli != 'TUM_GUN' &&
+                                ogr.adim < 4 &&
+                                ((!sabahTamam && ogr.adim < 2) ||
+                                    (sabahTamam &&
+                                        !aksamHareket &&
+                                        ogr.adim >= 2 &&
+                                        ogr.adim < 3));
 
                             return Card(
                               elevation: 1,
                               margin: const EdgeInsets.only(bottom: 6),
-                              color: _kartRengi(ogr.adim),
+                              color: _kartRengi(ogr, yokSecili: yokSecili),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(8),
                                 side: BorderSide(
-                                  color: _kartKenarlikRengi(ogr.adim),
-                                  width: 1.2,
+                                  color: _kartKenarlikRengi(
+                                    ogr,
+                                    yokSecili: yokSecili,
+                                  ),
+                                  width: yokSecili ? 1.8 : 1.2,
                                 ),
                               ),
                               child: Padding(
@@ -6493,7 +6865,10 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                               ),
                                             )
                                           else
-                                            _ogretmenDurumRozeti(ogr),
+                                            _ogretmenDurumRozeti(
+                                              ogr,
+                                              yokSecili: yokSecili,
+                                            ),
                                           if (baskaServisteMi)
                                             Text(
                                               'SERVİSİ: $buOgrencininPlakasi',
@@ -6552,6 +6927,73 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                             ),
                                           )
                                         else ...[
+                                          if (yokButonuGoster)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                  right: 4),
+                                              child: Tooltip(
+                                                message: yokSecili
+                                                    ? 'Eksik işaretini kaldır'
+                                                    : 'Serviste Yok (Eksik) İşaretle',
+                                                child: InkWell(
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  onTap: islemYapiliyor
+                                                      ? null
+                                                      : () =>
+                                                          _servisteYokDegistir(
+                                                            normPlaka,
+                                                            ogr,
+                                                          ),
+                                                  child: Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 5,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: yokSecili
+                                                          ? Colors.red.shade700
+                                                          : Colors.red.shade50,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                      border: Border.all(
+                                                        color:
+                                                            Colors.red.shade700,
+                                                        width: 1.4,
+                                                      ),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                          Icons.close_rounded,
+                                                          size: 14,
+                                                          color: yokSecili
+                                                              ? Colors.white
+                                                              : Colors
+                                                                  .red.shade700,
+                                                        ),
+                                                        if (yokSecili)
+                                                          const Text(
+                                                            ' YOK',
+                                                            style: TextStyle(
+                                                              color:
+                                                                  Colors.white,
+                                                              fontSize: 8.5,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .bold,
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
                                           if (ogr.adim < 4 &&
                                               ogr.izinli != 'TUM_GUN')
                                             Builder(
@@ -6589,10 +7031,14 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                                   onPressed: (islemYapiliyor ||
                                                           sabahIndiKilitli)
                                                       ? null
-                                                      : () => adimiIlerlet(
+                                                      : () {
+                                                          _yokSeti(normPlaka)
+                                                              .remove(ogr.id);
+                                                          adimiIlerlet(
                                                             ogr,
                                                             plaka,
-                                                          ),
+                                                          );
+                                                        },
                                                   child: Text(
                                                     sabahIndiKilitli
                                                         ? '🔒 2. Okula İndi'

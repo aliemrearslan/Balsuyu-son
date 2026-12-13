@@ -887,6 +887,10 @@ function gunlukDurumuHesapla(ss, hedefTarih, ogrenciler) {
       var yeniDurumObj = null;
       if (islemUst.indexOf('ADIM_SIFIRLA') !== -1) {
         yeniDurumObj = { adim: 0, durum: 'binmedi', saat: '' };
+      } else if (islemUst.indexOf('SABAH_GELMEDI') !== -1 || islemUst.indexOf('SABAH_GELMEDİ') !== -1) {
+        yeniDurumObj = { adim: 0, durum: 'gelmedi', saat: kayitSaat };
+      } else if (islemUst.indexOf('AKSAM_GELMEDI') !== -1 || islemUst.indexOf('AKŞAM_GELMEDİ') !== -1) {
+        yeniDurumObj = { adim: 2, durum: 'aksam_gelmedi', saat: kayitSaat };
       } else if (islemUst.indexOf('SABAH BİNDİ') !== -1 || islemUst.indexOf('SABAH BINDI') !== -1) {
         yeniDurumObj = { adim: 1, durum: 'serviste', saat: kayitSaat };
       } else if (islemUst.indexOf('SABAH İNDİ') !== -1 || islemUst.indexOf('SABAH INDI') !== -1) {
@@ -2120,10 +2124,46 @@ function doPost(e) {
       var hamTamam = hamVerileriOku(ss);
       gunlukDurumuHesapla(ss, kayitTarih, hamTamam.ogrenciler);
       var hedefPlakaNorm = normalizePlaka(data.plaka);
+      var gelmeyenList = Array.isArray(data.gelmeyenler) ? data.gelmeyenler : [];
+      var gelmeyenSet = {};
+      for (var giT = 0; giT < gelmeyenList.length; giT++) {
+        var gNo = (gelmeyenList[giT] || '').toString().trim();
+        if (gNo) gelmeyenSet[gNo] = true;
+      }
+      var kalanlarGeldi = data.kalanlarGeldi === true;
       var eklenecekSatirlar = [];
+      var cizelgeToplu = [];
+
       for (var ti = 0; ti < hamTamam.ogrenciler.length; ti++) {
         var oTamam = hamTamam.ogrenciler[ti];
-        if (normalizePlaka(oTamam.plaka) === hedefPlakaNorm && oTamam.adim === 1) {
+        if (normalizePlaka(oTamam.plaka) !== hedefPlakaNorm) continue;
+        if (oTamam.izinli === 'TUM_GUN' || oTamam.izinli === 'SABAH') continue;
+
+        if (gelmeyenSet[oTamam.okulNo]) {
+          eklenecekSatirlar.push([
+            APOS + kayitTarih,
+            oTamam.plaka || data.plaka,
+            oTamam.koyDurak || '-',
+            oTamam.adSoyad,
+            oTamam.sinif || '-',
+            '❌ SABAH_GELMEDI (Serviste Yok)',
+            APOS + kayitSaat,
+            'Öğretmen (Eksik İşareti)',
+            onaylayan,
+            metinHucre(oTamam.okulNo)
+          ]);
+          cizelgeToplu.push({
+            saat: kayitSaat,
+            data: {
+              plaka: oTamam.plaka || data.plaka,
+              adSoyad: oTamam.adSoyad,
+              sinif: oTamam.sinif || '-',
+              koy: oTamam.koyDurak || '-'
+            },
+            islem: 'SABAH_GELMEDI',
+            onaylayan: onaylayan
+          });
+        } else if (oTamam.adim === 1 || (kalanlarGeldi && oTamam.adim < 2)) {
           eklenecekSatirlar.push([
             APOS + kayitTarih,
             oTamam.plaka || data.plaka,
@@ -2132,29 +2172,28 @@ function doPost(e) {
             oTamam.sinif || '-',
             'SABAH İNDİ',
             APOS + kayitSaat,
-            'Öğretmen (Sabah İndirme Onayı)',
+            kalanlarGeldi ? 'Öğretmen (Yoklama Bitiş Onayı)' : 'Öğretmen (Sabah İndirme Onayı)',
             onaylayan,
             metinHucre(oTamam.okulNo)
           ]);
-          gunlukCizelgeGuncelle(
-            ss,
-            kayitTarih,
-            kayitSaat,
-            {
+          cizelgeToplu.push({
+            saat: kayitSaat,
+            data: {
               plaka: oTamam.plaka || data.plaka,
               adSoyad: oTamam.adSoyad,
               sinif: oTamam.sinif || '-',
               koy: oTamam.koyDurak || '-'
             },
-            'SABAH İNDİ',
-            onaylayan
-          );
+            islem: 'SABAH İNDİ',
+            onaylayan: onaylayan
+          });
         }
       }
       if (eklenecekSatirlar.length > 0) {
         sheetTakip
           .getRange(sheetTakip.getLastRow() + 1, 1, eklenecekSatirlar.length, 10)
           .setValues(eklenecekSatirlar);
+        gunlukCizelgeTopluGuncelle(ss, kayitTarih, cizelgeToplu);
       }
     }
 
@@ -2172,6 +2211,81 @@ function doPost(e) {
     }
 
     if (islem === 'SERVIS_AKSAM_HAREKET' && data.plaka) {
+      if (data.kalanlarBindi === true || (Array.isArray(data.gelmeyenler) && data.gelmeyenler.length > 0)) {
+        var hamAksam = hamVerileriOku(ss);
+        gunlukDurumuHesapla(ss, kayitTarih, hamAksam.ogrenciler);
+        var hedefAksamPlaka = normalizePlaka(data.plaka);
+        var aksamYokList = Array.isArray(data.gelmeyenler) ? data.gelmeyenler : [];
+        var aksamYokSet = {};
+        for (var aiY = 0; aiY < aksamYokList.length; aiY++) {
+          var aNo = (aksamYokList[aiY] || '').toString().trim();
+          if (aNo) aksamYokSet[aNo] = true;
+        }
+        var aksamSatirlar = [];
+        var aksamCizelge = [];
+        for (var ak = 0; ak < hamAksam.ogrenciler.length; ak++) {
+          var oAk = hamAksam.ogrenciler[ak];
+          if (normalizePlaka(oAk.plaka) !== hedefAksamPlaka) continue;
+          if (oAk.izinli === 'TUM_GUN' || oAk.izinli === 'AKSAM') continue;
+
+          if (aksamYokSet[oAk.okulNo]) {
+            aksamSatirlar.push([
+              APOS + kayitTarih,
+              oAk.plaka || data.plaka,
+              oAk.koyDurak || '-',
+              oAk.adSoyad,
+              oAk.sinif || '-',
+              '❌ AKSAM_GELMEDI (Serviste Yok)',
+              APOS + kayitSaat,
+              'Öğretmen (Eksik İşareti)',
+              onaylayan,
+              metinHucre(oAk.okulNo)
+            ]);
+            aksamCizelge.push({
+              saat: kayitSaat,
+              data: {
+                plaka: oAk.plaka || data.plaka,
+                adSoyad: oAk.adSoyad,
+                sinif: oAk.sinif || '-',
+                koy: oAk.koyDurak || '-'
+              },
+              islem: 'AKSAM_GELMEDI',
+              onaylayan: onaylayan
+            });
+          } else if (data.kalanlarBindi === true && oAk.adim === 2) {
+            aksamSatirlar.push([
+              APOS + kayitTarih,
+              oAk.plaka || data.plaka,
+              oAk.koyDurak || '-',
+              oAk.adSoyad,
+              oAk.sinif || '-',
+              'AKŞAM BİNDİ',
+              APOS + kayitSaat,
+              'Öğretmen (Akşam Yoklama Onayı)',
+              onaylayan,
+              metinHucre(oAk.okulNo)
+            ]);
+            aksamCizelge.push({
+              saat: kayitSaat,
+              data: {
+                plaka: oAk.plaka || data.plaka,
+                adSoyad: oAk.adSoyad,
+                sinif: oAk.sinif || '-',
+                koy: oAk.koyDurak || '-'
+              },
+              islem: 'AKŞAM BİNDİ',
+              onaylayan: onaylayan
+            });
+          }
+        }
+        if (aksamSatirlar.length > 0) {
+          sheetTakip
+            .getRange(sheetTakip.getLastRow() + 1, 1, aksamSatirlar.length, 10)
+            .setValues(aksamSatirlar);
+          gunlukCizelgeTopluGuncelle(ss, kayitTarih, aksamCizelge);
+        }
+      }
+
       var pKonuHareket = fcmPlakaKonusu(data.plaka);
       if (pKonuHareket) {
         fcmKonuyaBildirimGonder(
@@ -2433,6 +2547,18 @@ function gunlukCizelgeTopluGuncelle(ss, kayitTarih, girdiler) {
       sonDurumMetni = '🏠 Köyde İndi (Bitti ✅)';
       bgRenk = '#BBF7D0';
       fgRenk = '#14532D';
+    } else if (ust.indexOf('SABAH_GELMEDI') !== -1 || ust.indexOf('SABAH_GELMEDİ') !== -1) {
+      saatKolonu = 7;
+      saatDegeri = '❌ Yok';
+      sonDurumMetni = '❌ Gelmedi (Sabah Yok)';
+      bgRenk = '#FEE2E2';
+      fgRenk = '#B91C1C';
+    } else if (ust.indexOf('AKSAM_GELMEDI') !== -1 || ust.indexOf('AKŞAM_GELMEDİ') !== -1) {
+      saatKolonu = 8;
+      saatDegeri = '❌ Yok';
+      sonDurumMetni = '❌ Akşam Binmedi (Yok)';
+      bgRenk = '#FEE2E2';
+      fgRenk = '#B91C1C';
     } else {
       continue;
     }

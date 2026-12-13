@@ -1851,7 +1851,7 @@ class BalsuyuYonetimApp(ctk.CTk):
         self._son_render_imzasi = None
         self.listeyi_doldur(zorla=True)
 
-    def _adim_rozeti(self, adim, saat, izinli):
+    def _adim_rozeti(self, adim, saat, izinli, durum=""):
         if izinli == "TUM_GUN":
             return "📋 İzinli (Tüm Gün)", "#5B21B6"
         if izinli == "SABAH" and adim < 2:
@@ -1859,6 +1859,10 @@ class BalsuyuYonetimApp(ctk.CTk):
         if izinli == "AKSAM" and adim >= 2 and adim < 4:
             return "📋 İzinli (Akşam)", "#5B21B6"
         s_ek = f" ({saat})" if saat else ""
+        if durum == "gelmedi":
+            return f"❌ Gelmedi (Sabah Yok){s_ek}", "#B91C1C"
+        if durum == "aksam_gelmedi":
+            return f"❌ Akşam Binmedi (Yok){s_ek}", "#B91C1C"
         if adim == 1:
             return f"1. Sabah Bindi{s_ek}", "#0369A1"
         if adim == 2:
@@ -2090,7 +2094,7 @@ class BalsuyuYonetimApp(ctk.CTk):
                 text_color="#475569",
             ).pack(side="left", padx=4)
 
-            rozet_metin, rozet_renk = self._adim_rozeti(adim, saat, izinli)
+            rozet_metin, rozet_renk = self._adim_rozeti(adim, saat, izinli, ogr.get("durum", ""))
             ctk.CTkLabel(
                 kart,
                 text=rozet_metin,
