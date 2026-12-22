@@ -6,19 +6,19 @@
   <meta charset="UTF-8">
   <meta http-equiv="X-UA-Compatible" content="IE=Edge">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="Balsuyu MTAL — Arslanoğlu Group Akıllı Taşımalı Servis Takip Sistemi">
-  <meta name="theme-color" content="#0F172A">
+  <meta name="description" content="Arslanoğlu Yazılım &amp; Yönetim — Akıllı Taşımalı Servis Takip Sistemi">
+  <meta name="theme-color" content="#0C0A09">
 
   <!-- iOS Safari / Ana Ekran Ayarları -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Balsuyu Servis">
+  <meta name="apple-mobile-web-app-title" content="Arslanoğlu Servis">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
 
-  <title>Balsuyu MTAL — Akıllı Servis Sistemi</title>
+  <title>Arslanoğlu Yazılım &amp; Yönetim — Akıllı Servis Sistemi</title>
 
   <style>
     html, body {
@@ -26,7 +26,7 @@
       padding: 0;
       width: 100%;
       height: 100%;
-      background-color: #0F172A;
+      background-color: #0C0A09;
       overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -37,64 +37,160 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at top, #134E4A 0%, #0F172A 65%);
+      background: radial-gradient(circle at 50% 40%, #1C1917 0%, #0C0A09 62%, #000000 100%);
       color: #F8FAFC;
       z-index: 9999;
-      transition: opacity 0.28s ease;
+      transition: opacity 0.35s ease;
       padding: 24px;
       text-align: center;
+      overflow: hidden;
     }
-    #balsuyu-splash .badge {
-      width: 64px;
-      height: 64px;
-      border-radius: 50%;
-      background: #DC2626;
-      border: 3px solid #FFFFFF;
+    .ag-stage {
+      position: relative;
+      width: 152px;
+      height: 152px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-weight: 800;
-      font-size: 16px;
-      letter-spacing: 0.5px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-      margin-bottom: 16px;
+      margin-bottom: 24px;
     }
+    .ag-wave {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2.5px solid rgba(250, 204, 21, 0.8);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .ag-wave.w1 { animation: agShock 1.2s 0.45s cubic-bezier(.15,.85,.35,1) infinite; }
+    .ag-wave.w2 { border-color: rgba(217, 119, 6, 0.65); animation: agShock 1.2s 0.65s cubic-bezier(.15,.85,.35,1) infinite; }
+    .ag-wave.w3 { border-color: rgba(253, 230, 138, 0.45); animation: agShock 1.2s 0.85s cubic-bezier(.15,.85,.35,1) infinite; }
+
+    .ag-logo-box {
+      position: relative;
+      width: 136px;
+      height: 136px;
+      border-radius: 28px;
+      overflow: hidden;
+      border: 2px solid rgba(212, 175, 55, 0.88);
+      box-shadow: 0 0 28px rgba(212, 175, 55, 0.35);
+      animation: agRoar 1.8s cubic-bezier(.22,1,.36,1) both;
+      background: #0C0A09;
+    }
+    .ag-logo-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .ag-eye {
+      position: absolute;
+      top: 34%;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #FFFBEB 0%, #FACC15 48%, rgba(245, 158, 11, 0) 76%);
+      animation: agEye 1.6s 0.1s ease-out infinite;
+    }
+    .ag-eye.left { left: 39.5%; }
+    .ag-eye.right { left: 53.5%; }
+    .ag-shimmer {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 44px;
+      background: linear-gradient(90deg, transparent, rgba(254, 240, 138, 0.55), transparent);
+      animation: agShimmer 1.8s 0.7s ease-in-out infinite;
+    }
+
     #balsuyu-splash .title {
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: 0.4px;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.22em;
+      color: #FDE68A;
       margin-bottom: 6px;
     }
     #balsuyu-splash .subtitle {
-      font-size: 12px;
-      color: #5EEAD4;
-      margin-bottom: 24px;
-    }
-    #balsuyu-splash .spinner {
-      width: 34px;
-      height: 34px;
-      border: 3px solid rgba(94, 234, 212, 0.25);
-      border-top-color: #2DD4BF;
-      border-radius: 50%;
-      animation: bspin 0.85s linear infinite;
-      margin-bottom: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #F8FAFC;
+      margin-bottom: 6px;
     }
     #balsuyu-splash .hint {
       font-size: 11px;
-      color: #94A3B8;
+      color: #A8A29E;
+      margin-bottom: 24px;
     }
-    @keyframes bspin {
-      to { transform: rotate(360deg); }
+    .ag-bar-track {
+      width: 180px;
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .ag-bar-fill {
+      height: 100%;
+      width: 45%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #B45309, #FACC15, #FEF08A);
+      animation: agBarSlide 1.3s ease-in-out infinite;
+    }
+    .ag-foot {
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      color: rgba(253, 230, 138, 0.55);
+      font-weight: 600;
+    }
+
+    @keyframes agRoar {
+      0%   { transform: scale(0.75); opacity: 0; }
+      35%  { transform: scale(1.0); opacity: 1; }
+      48%  { transform: scale(1.08) rotate(-1.2deg); filter: brightness(1.25); }
+      55%  { transform: scale(1.06) rotate(1.2deg); }
+      62%  { transform: scale(1.05) rotate(-0.8deg); }
+      100% { transform: scale(1.0) rotate(0deg); opacity: 1; filter: brightness(1.0); }
+    }
+    @keyframes agShock {
+      0%   { transform: scale(0.75); opacity: 0; }
+      20%  { opacity: 0.85; }
+      100% { transform: scale(2.05); opacity: 0; }
+    }
+    @keyframes agEye {
+      0%, 35% { opacity: 0; transform: scale(0.3); }
+      50%     { opacity: 1; transform: scale(1.4); }
+      100%    { opacity: 0; transform: scale(0.4); }
+    }
+    @keyframes agShimmer {
+      0%   { transform: translateX(-160%) skewX(-24deg); opacity: 0; }
+      25%  { opacity: 1; }
+      100% { transform: translateX(340%) skewX(-24deg); opacity: 0; }
+    }
+    @keyframes agBarSlide {
+      0%   { transform: translateX(-100%); }
+      100% { transform: translateX(280%); }
     }
   </style>
 </head>
 <body>
   <div id="balsuyu-splash">
-    <div class="badge">MEB</div>
-    <div class="title">BALSUYU MESLEKİ VE TEKNİK ANADOLU LİSESİ</div>
-    <div class="subtitle">Arslanoğlu Group • Akıllı Servis Sistemi</div>
-    <div class="spinner"></div>
-    <div class="hint">Uygulama yükleniyor, lütfen bekleyiniz...</div>
+    <div class="ag-stage">
+      <div class="ag-wave w1"></div>
+      <div class="ag-wave w2"></div>
+      <div class="ag-wave w3"></div>
+      <div class="ag-logo-box">
+        <img src="icons/Icon-192.png" alt="Arslanoğlu Group">
+        <div class="ag-eye left"></div>
+        <div class="ag-eye right"></div>
+        <div class="ag-shimmer"></div>
+      </div>
+    </div>
+    <div class="title">ARSLANOĞLU</div>
+    <div class="subtitle">YAZILIM &amp; YÖNETİM</div>
+    <div class="hint">Akıllı Servis Takip Sistemi yükleniyor...</div>
+    <div class="ag-bar-track"><div class="ag-bar-fill"></div></div>
+    <div class="ag-foot">ARSLANOĞLU GROUP</div>
   </div>
 
   <script>
@@ -126,7 +222,7 @@
         el.style.opacity = '0';
         setTimeout(function () {
           if (el && el.parentNode) el.parentNode.removeChild(el);
-        }, 300);
+        }, 360);
       }
 
       window.addEventListener('flutter-first-frame', hideSplash);

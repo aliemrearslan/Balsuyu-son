@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -1093,12 +1095,388 @@ class BalsuyuServisApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Balsuyu MTAL - Arslanoğlu Group',
+      title: 'Arslanoğlu Yazılım & Yönetim — Akıllı Servis Sistemi',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0A2E26)),
         useMaterial3: true,
       ),
-      home: const AnaGecisEkrani(),
+      home: const ArslanogluAcilisKapsayici(),
+    );
+  }
+}
+
+// ===========================================================================
+// SEÇENEK 1 — KÜKREYEN ASLAN ŞOK DALGASI AÇILIŞ EKRANI (ARSLANOĞLU YAZILIM)
+// ===========================================================================
+class ArslanogluAcilisKapsayici extends StatefulWidget {
+  const ArslanogluAcilisKapsayici({super.key});
+
+  @override
+  State<ArslanogluAcilisKapsayici> createState() =>
+      _ArslanogluAcilisKapsayiciState();
+}
+
+class _ArslanogluAcilisKapsayiciState extends State<ArslanogluAcilisKapsayici>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  bool _acilisBitti = false;
+  bool _hapticCaldi = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2350),
+    );
+    _ctrl.addListener(() {
+      if (!_hapticCaldi && _ctrl.value >= 0.36 && !kIsWeb) {
+        _hapticCaldi = true;
+        HapticFeedback.heavyImpact();
+      }
+    });
+    _ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() => _acilisBitti = true);
+      }
+    });
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Widget _sokDalgasi(double t, double basla, Color renk, double kalinlik) {
+    if (t < basla) return const SizedBox.shrink();
+    final p = ((t - basla) / 0.52).clamp(0.0, 1.0);
+    final eased = Curves.easeOutCubic.transform(p);
+    final olcek = 0.72 + eased * 1.48;
+    final op = (p < 0.18 ? (p / 0.18) : (1.0 - (p - 0.18) / 0.82))
+        .clamp(0.0, 1.0);
+    return Transform.scale(
+      scale: olcek,
+      child: Opacity(
+        opacity: op,
+        child: Container(
+          width: 150,
+          height: 150,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: renk,
+              width: kalinlik * (1.0 - eased * 0.6),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _gozPariltisi(double t, double leftFactor) {
+    double op = 0.0;
+    double sc = 0.4;
+    if (t >= 0.30 && t <= 0.78) {
+      final p = (t - 0.30) / 0.48;
+      op = p < 0.28 ? (p / 0.28) : (1.0 - (p - 0.28) / 0.72);
+      sc = 0.5 + op * 1.0;
+    }
+    if (op <= 0.01) return const SizedBox.shrink();
+    return Positioned(
+      top: 146 * 0.34,
+      left: 146 * leftFactor,
+      child: Transform.scale(
+        scale: sc,
+        child: Opacity(
+          opacity: op.clamp(0.0, 1.0),
+          child: Container(
+            width: 12,
+            height: 12,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  Color(0xFFFFFBEB),
+                  Color(0xFFFACC15),
+                  Color(0x00F59E0B),
+                ],
+                stops: [0.0, 0.48, 1.0],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        const AnaGecisEkrani(),
+        if (!_acilisBitti)
+          AnimatedBuilder(
+            animation: _ctrl,
+            builder: (context, _) {
+              final t = _ctrl.value;
+
+              // Çıkışta yumuşak geçiş (0.86 -> 1.0)
+              final genelOp =
+                  t < 0.86 ? 1.0 : (1.0 - ((t - 0.86) / 0.14)).clamp(0.0, 1.0);
+
+              // Logo ölçek + kükreme anı güç patlaması & hafif titreşim
+              double logoScale;
+              double logoRot = 0.0;
+              double glowAlpha = 0.28;
+              double logoOp = 1.0;
+
+              if (t < 0.30) {
+                final p = Curves.easeOutCubic.transform(t / 0.30);
+                logoScale = 0.72 + p * 0.28;
+                logoOp = p;
+              } else if (t < 0.62) {
+                final p = (t - 0.30) / 0.32;
+                final surge = math.sin(p * math.pi);
+                logoScale = 1.0 + surge * 0.095;
+                logoRot = math.sin(p * math.pi * 6.0) * 0.022 * surge;
+                glowAlpha = 0.28 + surge * 0.62;
+              } else {
+                logoScale = 1.0;
+                glowAlpha = 0.34;
+              }
+
+              // Altın parlama şeridi (0.44 -> 0.78)
+              final shimP = ((t - 0.44) / 0.34).clamp(0.0, 1.0);
+              final shimVisible = t >= 0.44 && t <= 0.78;
+
+              // Başlık & alt başlık görünürlüğü
+              final titleP = Curves.easeOutCubic
+                  .transform(((t - 0.36) / 0.26).clamp(0.0, 1.0));
+              final subP = Curves.easeOutCubic
+                  .transform(((t - 0.50) / 0.24).clamp(0.0, 1.0));
+              final barP = Curves.easeInOut
+                  .transform(((t - 0.05) / 0.82).clamp(0.0, 1.0));
+
+              return IgnorePointer(
+                ignoring: t > 0.88,
+                child: Opacity(
+                  opacity: genelOp,
+                  child: Container(
+                    width: double.infinity,
+                    height: double.infinity,
+                    decoration: const BoxDecoration(
+                      gradient: RadialGradient(
+                        center: Alignment(0, -0.18),
+                        radius: 0.95,
+                        colors: [
+                          Color(0xFF1C1917),
+                          Color(0xFF0C0A09),
+                          Color(0xFF000000),
+                        ],
+                        stops: [0.0, 0.62, 1.0],
+                      ),
+                    ),
+                    child: SafeArea(
+                      child: Column(
+                        children: [
+                          const Spacer(flex: 3),
+                          SizedBox(
+                            width: 240,
+                            height: 190,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                _sokDalgasi(
+                                  t,
+                                  0.34,
+                                  const Color(0xCCFACC15),
+                                  3.0,
+                                ),
+                                _sokDalgasi(
+                                  t,
+                                  0.42,
+                                  const Color(0xAAD97706),
+                                  2.2,
+                                ),
+                                _sokDalgasi(
+                                  t,
+                                  0.50,
+                                  const Color(0x80FDE68A),
+                                  1.6,
+                                ),
+                                Transform.rotate(
+                                  angle: logoRot,
+                                  child: Transform.scale(
+                                    scale: logoScale,
+                                    child: Opacity(
+                                      opacity: logoOp,
+                                      child: Container(
+                                        width: 146,
+                                        height: 146,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(30),
+                                          border: Border.all(
+                                            color: const Color(0xFFD4AF37),
+                                            width: 2.2,
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: const Color(0xFFF5C346)
+                                                  .withAlpha((glowAlpha * 255)
+                                                      .round()
+                                                      .clamp(0, 255)),
+                                              blurRadius: 28,
+                                              spreadRadius: 2,
+                                            ),
+                                          ],
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(28),
+                                          child: Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              Image.asset(
+                                                'assets/arslanoglu_logo.jpg',
+                                                fit: BoxFit.cover,
+                                              ),
+                                              _gozPariltisi(t, 0.39),
+                                              _gozPariltisi(t, 0.53),
+                                              if (shimVisible)
+                                                Positioned(
+                                                  left: -70 + shimP * 280,
+                                                  top: -20,
+                                                  bottom: -20,
+                                                  width: 48,
+                                                  child: Transform.rotate(
+                                                    angle: -0.38,
+                                                    child: Container(
+                                                      decoration:
+                                                          const BoxDecoration(
+                                                        gradient:
+                                                            LinearGradient(
+                                                          colors: [
+                                                            Color(0x00FEF08A),
+                                                            Color(0x99FEF08A),
+                                                            Color(0x00FEF08A),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Transform.translate(
+                            offset: Offset(0, 10 * (1.0 - titleP)),
+                            child: Opacity(
+                              opacity: titleP,
+                              child: Text(
+                                'ARSLANOĞLU',
+                                style: TextStyle(
+                                  color: const Color(0xFFFDE68A),
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 6.5 - (titleP * 2.5),
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Transform.translate(
+                            offset: Offset(0, 10 * (1.0 - subP)),
+                            child: Opacity(
+                              opacity: subP,
+                              child: const Column(
+                                children: [
+                                  Text(
+                                    'YAZILIM & YÖNETİM',
+                                    style: TextStyle(
+                                      color: Color(0xFFF8FAFC),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 2.4,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                  SizedBox(height: 5),
+                                  Text(
+                                    'Akıllı Servis Takip Sistemi',
+                                    style: TextStyle(
+                                      color: Color(0xFFA8A29E),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const Spacer(flex: 3),
+                          SizedBox(
+                            width: 176,
+                            height: 4,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: Stack(
+                                children: [
+                                  Container(
+                                    color: Colors.white.withAlpha(31),
+                                  ),
+                                  FractionallySizedBox(
+                                    widthFactor: barP,
+                                    child: Container(
+                                      decoration: const BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            Color(0xFFB45309),
+                                            Color(0xFFFACC15),
+                                            Color(0xFFFEF08A),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'ARSLANOĞLU GROUP',
+                            style: TextStyle(
+                              color:
+                                  const Color(0xFFFDE68A).withAlpha(140),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 2.0,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }

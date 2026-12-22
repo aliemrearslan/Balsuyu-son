@@ -21,4 +21,6 @@ dependencies:
   firebase_messaging: ">=15.0.0 <18.0.0"
 flutter:
   uses-material-design: true
-  
+  assets:
+    - assets/arslanoglu_logo.jpg
+
