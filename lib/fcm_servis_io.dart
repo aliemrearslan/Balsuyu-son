@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'main.dart' show BildirimYoneticisi, normalizePlaka;
 
 bool _fcmHazir = false;
+String _sonFcmKonuImza = '';
 
 String _plakaKonuTemizle(String plaka) {
   final norm = normalizePlaka(plaka).replaceAll(RegExp(r'[^A-Z0-9_-]'), '');
@@ -111,6 +112,10 @@ Future<void> fcmKonulariniGuncelle({
     }
     if (!_fcmHazir) return;
 
+    final yeniPlakaKonu = _plakaKonuTemizle(plaka);
+    final yeniImza = '$rol|$yeniPlakaKonu';
+    if (_sonFcmKonuImza == yeniImza) return;
+
     final messaging = FirebaseMessaging.instance;
     final prefs = await SharedPreferences.getInstance();
 
@@ -125,7 +130,6 @@ Future<void> fcmKonulariniGuncelle({
       }
     }
 
-    final yeniPlakaKonu = _plakaKonuTemizle(plaka);
     final eskiPlakaKonu =
         (prefs.getString('balsuyu_fcm_son_plaka_konu') ?? '').trim();
     if (eskiPlakaKonu.isNotEmpty && eskiPlakaKonu != yeniPlakaKonu) {
@@ -135,10 +139,12 @@ Future<void> fcmKonulariniGuncelle({
       await messaging.subscribeToTopic(yeniPlakaKonu);
       await prefs.setString('balsuyu_fcm_son_plaka_konu', yeniPlakaKonu);
     }
+    _sonFcmKonuImza = yeniImza;
   } catch (_) {}
 }
 
 Future<void> fcmCikisTemizle({String rol = ''}) async {
+  _sonFcmKonuImza = '';
   if (kIsWeb || !_fcmHazir) return;
   try {
     if (!Platform.isAndroid) return;

@@ -535,13 +535,28 @@ class OfflineKuyruk {
   static Future<int> sayi() async => (await _oku()).length;
 
   static Future<int> ekle(Map<String, dynamic> paket, String etiket) async {
+    return topluEkle([
+      {'paket': paket, 'etiket': etiket}
+    ]);
+  }
+
+  static Future<int> topluEkle(List<Map<String, dynamic>> girdiler) async {
+    if (girdiler.isEmpty) return sayi();
     final trNow = DateTime.now().toUtc().add(const Duration(hours: 3));
     final saatStr =
         '${trNow.hour.toString().padLeft(2, '0')}:${trNow.minute.toString().padLeft(2, '0')}';
-    final kopya = Map<String, dynamic>.from(paket);
-    kopya['cevirimdisiSaat'] = kopya['cevirimdisiSaat'] ?? saatStr;
     final liste = await _oku();
-    liste.add({'paket': kopya, 'etiket': etiket, 'saat': saatStr});
+    for (final g in girdiler) {
+      final hamPaket = g['paket'];
+      if (hamPaket is! Map) continue;
+      final kopya = Map<String, dynamic>.from(hamPaket);
+      kopya['cevirimdisiSaat'] = kopya['cevirimdisiSaat'] ?? saatStr;
+      liste.add({
+        'paket': kopya,
+        'etiket': (g['etiket'] ?? '').toString(),
+        'saat': saatStr,
+      });
+    }
     await _yaz(liste);
     return liste.length;
   }
@@ -4483,6 +4498,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
 
   final TextEditingController pinController = TextEditingController();
   final TextEditingController genelAramaController = TextEditingController();
+  final ScrollController _listeScrollController = ScrollController();
   String aramaKelimesi = '';
 
   bool gorevBasladi = false;
@@ -4492,12 +4508,16 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   List<Map<String, dynamic>> duyurular = [];
   List<Map<String, dynamic>> guvenlikUyarilari = [];
   int kuyrukSayisi = 0;
-  bool sunucuTopluDestekli = false;
+  bool sunucuTopluDestekli = true;
+  bool _sessizYenileniyor = false;
   final List<Map<String, dynamic>> _bekleyenTopluKayitlar = [];
   final Map<String, Map<String, dynamic>> _yerelAdimOnbellek = {};
   final Map<String, Set<String>> _servisteYokSecilenler = {};
+  final Map<String, DateTime> _sonOgrenciDokunus = {};
   Timer? _topluGonderTimer;
+  Timer? _senkronRozetTimer;
   bool _topluGonderiliyor = false;
+  bool _senkronBasariliRozet = false;
   DateTime? _sonHizliDokunus;
 
   Set<String> _yokSeti(String normP) =>
@@ -4519,7 +4539,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     if (_bekleyenTopluKayitlar.isNotEmpty || _topluGonderiliyor) return true;
     if (_sonHizliDokunus != null &&
         DateTime.now().difference(_sonHizliDokunus!) <
-            const Duration(seconds: 4)) {
+            const Duration(seconds: 6)) {
       return true;
     }
     return false;
@@ -4574,11 +4594,13 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   void dispose() {
     otoYenileyici?.cancel();
     _topluGonderTimer?.cancel();
+    _senkronRozetTimer?.cancel();
     if (_bekleyenTopluKayitlar.isNotEmpty && !_topluGonderiliyor) {
       _topluKayitlariGonder(ekranKapali: true);
     }
     pinController.dispose();
     genelAramaController.dispose();
+    _listeScrollController.dispose();
     super.dispose();
   }
 
@@ -4640,7 +4662,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     _yerelAdimOnbellek.removeWhere(
       (_, v) =>
           simdiUtc.difference(v['ts'] as DateTime) >
-          const Duration(seconds: 20),
+          const Duration(seconds: 45),
     );
     if (_yerelAdimOnbellek.isNotEmpty) {
       for (final o in ogrList) {
@@ -4755,25 +4777,33 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
 
   Future<void> verileriYenile({bool sessiz = false}) async {
     if (token == null) return;
+    if (sessiz && (_sessizYenileniyor || _hizliIslemAktif)) return;
     if (!sessiz && _bekleyenTopluKayitlar.isNotEmpty) {
       await _topluKayitlariGonder();
     }
+    if (sessiz) _sessizYenileniyor = true;
     if (!sessiz && mounted) setState(() => yukleniyor = true);
-    final res = await apiGet({'islem': 'durum_getir', 'token': token!});
-    if (!mounted) return;
-    if (res['basarili'] == true) {
-      veriyiUygula(res);
-    } else if (res['yetkisiz'] == true) {
-      await _yetkisizKontrol(res);
-    } else if (!sessiz) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.red.shade900,
-          content: Text((res['hata'] ?? 'Veriler yenilenemedi.').toString()),
-        ),
-      );
+    try {
+      final res = await apiGet({'islem': 'durum_getir', 'token': token!});
+      if (!mounted) return;
+      // Arka planda veri gelirken öğretmen yeni dokunuş yaptıysa eski yanıtla ekranı ezme
+      if (sessiz && _hizliIslemAktif) return;
+      if (res['basarili'] == true) {
+        veriyiUygula(res);
+      } else if (res['yetkisiz'] == true) {
+        await _yetkisizKontrol(res);
+      } else if (!sessiz) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade900,
+            content: Text((res['hata'] ?? 'Veriler yenilenemedi.').toString()),
+          ),
+        );
+      }
+    } finally {
+      if (sessiz) _sessizYenileniyor = false;
+      if (!sessiz && mounted) setState(() => yukleniyor = false);
     }
-    if (!sessiz && mounted) setState(() => yukleniyor = false);
   }
 
   Future<void> pinKontrolEt() async {
@@ -5466,6 +5496,14 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
 
   Future<void> adimiIlerlet(Ogrenci ogr, String plaka) async {
     if (token == null || ogr.adim >= 4 || islemYapiliyor) return;
+    final simdi = DateTime.now();
+    final oncekiDokunus = _sonOgrenciDokunus[ogr.id];
+    if (oncekiDokunus != null &&
+        simdi.difference(oncekiDokunus) < const Duration(milliseconds: 350)) {
+      return;
+    }
+    _sonOgrenciDokunus[ogr.id] = simdi;
+
     final normP = normalizePlaka(plaka);
     final bool sabahGeldiMi =
         (servisDurumlari[normP]?['sabahGeldi'] ?? '').isNotEmpty;
@@ -5519,26 +5557,27 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
       'cevirimdisiSaat': saatStr,
     };
 
-    // Anında (0 ms) görsel güncelleme — öğretmen beklemeden arka arkaya tıklayabilir!
+    // Anında (0 ms) görsel güncelleme — liste kaymadan arka arkaya tıklanabilir!
     setState(() {
       ogr.adim = yeniAdim;
       ogr.durum = yeniDurum;
       ogr.saat = saatStr;
-      _sonHizliDokunus = DateTime.now();
+      _senkronBasariliRozet = false;
+      _sonHizliDokunus = simdi;
       _yerelAdimOnbellek[ogr.id] = {
         'adim': yeniAdim,
         'durum': yeniDurum,
         'saat': saatStr,
-        'ts': DateTime.now(),
+        'ts': simdi,
       };
       _bekleyenTopluKayitlar.add(paket);
     });
 
     _topluGonderTimer?.cancel();
-    if (_bekleyenTopluKayitlar.length >= 10) {
+    if (_bekleyenTopluKayitlar.length >= 25) {
       _topluKayitlariGonder();
     } else {
-      _topluGonderTimer = Timer(const Duration(milliseconds: 700), () {
+      _topluGonderTimer = Timer(const Duration(milliseconds: 1500), () {
         _topluKayitlariGonder();
       });
     }
@@ -5563,7 +5602,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
         _bekleyenTopluKayitlar.clear();
         if (!ekranKapali && mounted) setState(() {});
 
-        if (sunucuTopluDestekli && parti.length > 1) {
+        bool tekliGonderGerekli = !(sunucuTopluDestekli && parti.length > 1);
+        if (!tekliGonderGerekli) {
           final res = await apiPost({
             'token': token,
             'islem': 'TOPLU_HAREKET',
@@ -5582,19 +5622,30 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
             }
           } else if (res['agHatasi'] == true) {
             agHatasiOldu = true;
-            for (final p in parti) {
-              kuyrukSayisi = await OfflineKuyruk.ekle(
-                p,
-                '${p['adSoyad']} (${p['islem']})',
-              );
-            }
+            kuyrukSayisi = await OfflineKuyruk.topluEkle(
+              parti
+                  .map((p) => {
+                        'paket': p,
+                        'etiket': '${p['adSoyad']} (${p['islem']})',
+                      })
+                  .toList(),
+            );
           } else if (res['yetkisiz'] == true) {
             yetkisizOldu = true;
             break;
           } else {
-            sunucuHata = (res['hata'] ?? 'Kayıt gönderilemedi.').toString();
+            final errStr = (res['hata'] ?? '').toString();
+            if (errStr.toLowerCase().contains('geçersiz') ||
+                errStr.toLowerCase().contains('gecersiz')) {
+              sunucuTopluDestekli = false;
+              tekliGonderGerekli = true;
+            } else {
+              sunucuHata = errStr.isNotEmpty ? errStr : 'Kayıt gönderilemedi.';
+            }
           }
-        } else {
+        }
+
+        if (tekliGonderGerekli) {
           for (int i = 0; i < parti.length; i++) {
             final p = parti[i];
             final res = await apiPost(p);
@@ -5602,13 +5653,15 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
               toplamGonderilen++;
             } else if (res['agHatasi'] == true) {
               agHatasiOldu = true;
-              for (int j = i; j < parti.length; j++) {
-                final kalan = parti[j];
-                kuyrukSayisi = await OfflineKuyruk.ekle(
-                  kalan,
-                  '${kalan['adSoyad']} (${kalan['islem']})',
-                );
-              }
+              kuyrukSayisi = await OfflineKuyruk.topluEkle(
+                parti
+                    .sublist(i)
+                    .map((kalan) => {
+                          'paket': kalan,
+                          'etiket': '${kalan['adSoyad']} (${kalan['islem']})',
+                        })
+                    .toList(),
+              );
               break;
             } else if (res['yetkisiz'] == true) {
               yetkisizOldu = true;
@@ -5626,14 +5679,14 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     }
 
     if (ekranKapali || !mounted) return;
-    setState(() {});
 
     if (yetkisizOldu) {
+      setState(() {});
       await _yetkisizKontrol({'yetkisiz': true});
       return;
     }
     if (sunucuHata != null) {
-      _yerelAdimOnbellek.clear();
+      setState(() {});
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -5641,8 +5694,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
           content: Text(sunucuHata),
         ),
       );
-      verileriYenile(sessiz: true);
     } else if (agHatasiOldu) {
+      setState(() {});
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -5653,18 +5706,13 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
         ),
       );
     } else if (toplamGonderilen > 0) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: Colors.teal.shade800,
-          duration: const Duration(milliseconds: 1400),
-          content: Text(
-            toplamGonderilen == 1
-                ? '✅ Kayıt buluta aktarıldı!'
-                : '✅ $toplamGonderilen öğrenci kaydı topluca buluta aktarıldı!',
-          ),
-        ),
-      );
+      _senkronRozetTimer?.cancel();
+      setState(() => _senkronBasariliRozet = true);
+      _senkronRozetTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _senkronBasariliRozet = false);
+      });
+    } else {
+      setState(() {});
     }
   }
 
@@ -5891,7 +5939,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
   Widget _ogretmenDurumRozeti(Ogrenci ogr, {bool yokSecili = false}) {
     if (yokSecili) {
       return const Text(
-        '❌ SERVİSTE YOK SEÇİLDİ (Bitirince Gelmedi Kaydedilir)',
+        '❌ SERVİSTE YOK SEÇİLDİ',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.bold,
@@ -5901,7 +5951,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     }
     if (ogr.durum == 'gelmedi') {
       return Text(
-        '❌ Gelmedi (Sabah Serviste Yok)${ogr.saat.isNotEmpty ? ' • ${ogr.saat}' : ''}',
+        '❌ Gelmedi (Sabah Yok)${ogr.saat.isNotEmpty ? ' • ${ogr.saat}' : ''}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.bold,
@@ -5911,7 +5963,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     }
     if (ogr.durum == 'aksam_gelmedi') {
       return Text(
-        '❌ Akşam Binmedi (Serviste Yok)${ogr.saat.isNotEmpty ? ' • ${ogr.saat}' : ''}',
+        '❌ Akşam Binmedi${ogr.saat.isNotEmpty ? ' • ${ogr.saat}' : ''}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.bold,
@@ -5922,6 +5976,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     if (ogr.adim == 1) {
       return Text(
         '1. Sabah Bindi: ${ogr.saat}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
             fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue),
       );
@@ -5929,6 +5985,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     if (ogr.adim == 2) {
       return Text(
         '2. Okulda İndi: ${ogr.saat}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.bold,
@@ -5938,6 +5996,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     if (ogr.adim == 3) {
       return Text(
         '3. Akşam Bindi: ${ogr.saat}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
             fontSize: 10, fontWeight: FontWeight.bold, color: Colors.green),
       );
@@ -5945,12 +6005,16 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
     if (ogr.adim >= 4) {
       return Text(
         '4. Köyde İndi (Bitti): ${ogr.saat}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
             fontSize: 10, fontWeight: FontWeight.bold, color: Colors.teal),
       );
     }
     return const Text(
       'Henüz Binmedi',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(fontSize: 10, color: Colors.grey),
     );
   }
@@ -6197,6 +6261,53 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
           ],
         ),
         actions: [
+          if (_bekleyenTopluKayitlar.isNotEmpty || _topluGonderiliyor)
+            Padding(
+              padding: const EdgeInsets.only(right: 2),
+              child: Center(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.teal.shade700,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 10,
+                        height: 10,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: Colors.white,
+                        ),
+                      ),
+                      if (_bekleyenTopluKayitlar.isNotEmpty) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          '${_bekleyenTopluKayitlar.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else if (_senkronBasariliRozet)
+            const Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: Icon(
+                Icons.cloud_done_rounded,
+                color: Colors.tealAccent,
+                size: 18,
+              ),
+            ),
           IconButton(
             icon:
                 const Icon(Icons.refresh, color: Colors.tealAccent, size: 20),
@@ -6651,47 +6762,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                     ],
                   ),
                 ),
-                if (_bekleyenTopluKayitlar.isNotEmpty || _topluGonderiliyor)
-                  Container(
-                    width: double.infinity,
-                    margin:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.teal.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.teal.shade300),
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.teal.shade800,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _topluGonderiliyor
-                                ? 'Buluta topluca kaydediliyor — diğer öğrencilere tıklamaya devam edebilirsiniz...'
-                                : '${_bekleyenTopluKayitlar.length} hızlı kayıt kuyrukta, az sonra topluca gönderilecek...',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.teal.shade900,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (!sabahGeldi &&
-                    aktifServis.ogrenciler
-                        .any((o) => o.adim == 1 && o.izinli != 'TUM_GUN'))
+                if (!sabahGeldi && !sabahTamam)
                   Container(
                     width: double.infinity,
                     margin:
@@ -6779,6 +6850,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                           ),
                         )
                       : ListView.builder(
+                          key: PageStorageKey<String>(
+                              'ogretmen_liste_$normPlaka'),
+                          controller: _listeScrollController,
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 2),
                           itemCount: arananOgrenciler.length,
@@ -6803,6 +6877,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                         ogr.adim < 3));
 
                             return Card(
+                              key: ValueKey<String>('ogr_${ogr.id}'),
                               elevation: 1,
                               margin: const EdgeInsets.only(bottom: 6),
                               color: _kartRengi(ogr, yokSecili: yokSecili),
@@ -6841,6 +6916,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                         children: [
                                           Text(
                                             ogr.adSoyad,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               fontWeight: FontWeight.bold,
                                               fontSize: 13,
@@ -6849,6 +6926,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                           ),
                                           Text(
                                             'No: ${ogr.id} | Sınıf: ${ogr.sinif} | Durak: ${ogr.koyDurak}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               fontSize: 10,
                                               color: Color(0xFF64748B),

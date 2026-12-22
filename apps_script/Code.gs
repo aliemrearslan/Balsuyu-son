@@ -979,6 +979,14 @@ function otomatikGuvenlikKontroluSabah() {
 }
 
 function otomatikGuvenlikKontroluAksam() {
+  try {
+    var ayar = saatAyarlariniGetir();
+    if (ayar.haftaSonuKapali === false || !haftaSonuMu()) {
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      var ozet = gunlukOzetVeriHazirla(ss, bugunTarihStr());
+      gunlukOzetSayfasiniGuncelle(ss, ozet);
+    }
+  } catch (ozetErr) {}
   _otomatikGuvenlikMailGonder('AKSAM');
 }
 
@@ -2759,69 +2767,636 @@ function pdfIndirmeHtmlOlustur(baslik, altBaslik, dosyaAdi, arsivBilgi, b64) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
-function gunlukResmiPdfUret(ss, hedefTarih) {
+// ===========================================================================
+// GÜNLÜK ÖZET E-TABLO (Gunluk_Ozet) + SİYAH-BEYAZ YATAY 1 SAYFA PDF (TASARIM C)
+// ===========================================================================
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('🚌 Balsuyu Servis')
+      .addItem('📊 Bugünkü Günlük Özeti Yenile (Gunluk_Ozet)', 'gunlukOzetTablosunuYenile')
+      .addToUi();
+  } catch (e) {}
+}
+
+function gunlukOzetTablosunuYenile() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ozet = gunlukOzetVeriHazirla(ss, bugunTarihStr());
+  gunlukOzetSayfasiniGuncelle(ss, ozet);
+  return ozet;
+}
+
+function saatKisaFormatla(saatStr) {
+  var s = (saatStr || '').toString().trim();
+  if (!s) return '';
+  var m = s.match(/(\d{1,2}:\d{2})/);
+  if (m) {
+    var p = m[1].split(':');
+    return (p[0].length === 1 ? '0' + p[0] : p[0]) + ':' + p[1];
+  }
+  return s;
+}
+
+function gunlukOzetVeriHazirla(ss, hedefTarih) {
   var raporTarih = hedefTarih || bugunTarihStr();
   var raporGun = tarihGunAdiBul(raporTarih) || bugunTurkceGun();
-  var sheetTakip = sayfaBul(ss, ['Takip Ekranı', 'Takip Ekrani'], 0);
-  var vals = sheetTakip.getDataRange().getValues();
-  var rowsY = sheetTakip.getDataRange().getDisplayValues();
   var ham = hamVerileriOku(ss);
   var nobetciObj = bugununNobetcisiniBul(ham.nobetciler, raporGun);
-  var nobetciOgretmen = nobetciObj.ogretmen || 'Nöbetçi Öğretmen';
-  var nobetciMudurYrd = nobetciObj.mudurYrd || 'Nöbetçi Müdür Yrd.';
   var idare = okulMuduruVeYrdBul(ss);
 
-  var h = [];
-  h.push('<html><head><meta charset=' + Q + 'UTF-8' + Q + '><style>');
-  h.push('body{font-family:DejaVu Sans,Arial,sans-serif;font-size:10px;color:#111;margin:15px;}');
-  h.push('.header{text-align:center;font-weight:bold;margin-bottom:12px;}');
-  h.push('.header h2{margin:2px 0;font-size:13px;}.header h3{margin:2px 0;font-size:11px;}');
-  h.push('table{width:100%;border-collapse:collapse;margin-top:10px;}');
-  h.push('th,td{border:1px solid #444;padding:4px 6px;text-align:left;}');
-  h.push('th{background-color:#f1f5f9;font-weight:bold;text-align:center;}');
-  h.push('.c{text-align:center;}.b{font-weight:bold;}');
-  h.push('.footer{width:100%;margin-top:40px;page-break-inside:avoid;}');
-  h.push('.sol{width:45%;float:left;text-align:center;font-size:11px;font-weight:bold;}');
-  h.push('.sag{width:45%;float:right;text-align:center;font-size:11px;font-weight:bold;}');
-  h.push('.orta{width:100%;text-align:center;margin-top:60px;font-size:11px;font-weight:bold;clear:both;}');
-  h.push('.alt{text-align:center;font-size:9px;color:#666;margin-top:50px;}');
-  h.push('</style></head><body><div class=' + Q + 'header' + Q + '>');
-  h.push('<h3>T.C.<br>KAHRAMANMARAŞ VALİLİĞİ / ONİKİŞUBAT İLÇE MİLLİ EĞİTİM MÜDÜRLÜĞÜ</h3>');
-  h.push('<h2>BALSUYU MESLEKİ VE TEKNİK ANADOLU LİSESİ MÜDÜRLÜĞÜ</h2>');
-  h.push('<h3>TAŞIMALI EĞİTİM GÜNLÜK SERVİS DENETİM VE YOKLAMA RAPORU</h3>');
-  h.push('<p>Tarih: <b>' + htmlKacis(raporTarih) + ' (' + htmlKacis(raporGun) + ')</b></p></div>');
-  h.push('<table><thead><tr><th>S.No</th><th>Saat</th><th>Plaka</th><th>Öğrenci / Kişi</th><th>İşlem / Hareket</th><th>Yöntem</th></tr></thead><tbody>');
+  var gorevliOgretmen = '';
+  var servisHareket = {}; // normP -> { gelisSaat, gelisYontem, ayrilisSaat, ayrilisYontem }
+  var ogrByNo = {};
+  var ogrByAd = {};
 
-  var sayac = 1;
-  for (var y = 1; y < rowsY.length; y++) {
-    if (tarihHucreyiNormalizeEt(vals[y][0], rowsY[y][0]) === raporTarih) {
-      h.push(
-        '<tr><td class=' + Q + 'c' + Q + '>' + sayac + '</td>' +
-        '<td class=' + Q + 'c' + Q + '>' + htmlKacis(rowsY[y][6]) + '</td>' +
-        '<td class=' + Q + 'c b' + Q + '>' + htmlKacis(rowsY[y][1]) + '</td>' +
-        '<td>' + htmlKacis(rowsY[y][3]) + '</td>' +
-        '<td>' + htmlKacis(rowsY[y][5]) + '</td>' +
-        '<td class=' + Q + 'c' + Q + '>' + htmlKacis(rowsY[y][7]) + '</td></tr>'
-      );
-      sayac++;
+  function kayitAl(harita, anahtar) {
+    if (!harita[anahtar]) {
+      harita[anahtar] = {
+        sabahIndiSaat: '',
+        sabahBindiSaat: '',
+        aksamBindiSaat: '',
+        aksamIndiSaat: '',
+        sabahGelmedi: false,
+        aksamGelmedi: false,
+        izinli: ''
+      };
+    }
+    return harita[anahtar];
+  }
+
+  var sheetTakip = sayfaBul(ss, ['Takip Ekranı', 'Takip Ekrani'], 0);
+  if (sheetTakip) {
+    var range = sheetTakip.getDataRange();
+    var vals = range.getValues();
+    var disp = range.getDisplayValues();
+
+    for (var y = 1; y < disp.length; y++) {
+      var satir = disp[y];
+      if (tarihHucreyiNormalizeEt(vals[y][0], satir[0]) !== raporTarih) continue;
+
+      var kayitPlaka = satir[1] ? satir[1].toString().trim() : '';
+      var normP = normalizePlaka(kayitPlaka);
+      var kayitKisi = satir[3] ? satir[3].toString().trim() : '';
+      var kayitIslem = satir[5] ? satir[5].toString().trim() : '';
+      var kayitSaat = saatKisaFormatla(satir[6]);
+      var kayitYontem = satir[7] ? satir[7].toString().trim() : '';
+      var kayitOkulNo = (satir.length > 9 && satir[9]) ? satir[9].toString().trim() : '';
+      var islemUst = kayitIslem.toUpperCase();
+      var yontemUst = kayitYontem.toUpperCase();
+
+      if (islemUst.indexOf('GÖREVE_BAŞLADI') !== -1 || islemUst.indexOf('GOREVE_BASLADI') !== -1) {
+        if (kayitKisi && kayitKisi !== '-') gorevliOgretmen = kayitKisi;
+      }
+
+      if (normP && normP !== '-') {
+        if (!servisHareket[normP]) {
+          servisHareket[normP] = {
+            gelisSaat: '',
+            gelisYontem: '',
+            ayrilisSaat: '',
+            ayrilisYontem: ''
+          };
+        }
+        var qrMi = (islemUst.indexOf('QR') !== -1 || yontemUst.indexOf('QR') !== -1 || yontemUst.indexOf('KAREKOD') !== -1);
+        var yontemEtiket = qrMi ? 'QR ONAYLI' : 'MANUEL ÖĞRT.';
+        if (islemUst.indexOf('SERVIS_SABAH_GELDI') !== -1) {
+          servisHareket[normP].gelisSaat = kayitSaat;
+          servisHareket[normP].gelisYontem = yontemEtiket;
+        }
+        if (islemUst.indexOf('SERVIS_AKSAM_HAREKET') !== -1) {
+          servisHareket[normP].ayrilisSaat = kayitSaat;
+          servisHareket[normP].ayrilisYontem = yontemEtiket;
+        }
+      }
+
+      var hedefler = [];
+      if (kayitOkulNo && kayitOkulNo !== '-') hedefler.push(kayitAl(ogrByNo, kayitOkulNo));
+      if (kayitKisi && kayitKisi !== '-') hedefler.push(kayitAl(ogrByAd, trKucult(kayitKisi)));
+      if (hedefler.length === 0) continue;
+
+      for (var hIdx = 0; hIdx < hedefler.length; hIdx++) {
+        var rec = hedefler[hIdx];
+        if (islemUst.indexOf('IZIN_KALDIR') !== -1 || islemUst.indexOf('İZİN_KALDIR') !== -1) {
+          rec.izinli = '';
+        } else if (islemUst.indexOf('IZINLI_SABAH') !== -1 || islemUst.indexOf('İZİNLİ_SABAH') !== -1) {
+          rec.izinli = 'SABAH';
+        } else if (islemUst.indexOf('IZINLI_AKSAM') !== -1 || islemUst.indexOf('İZİNLİ_AKŞAM') !== -1) {
+          rec.izinli = 'AKSAM';
+        } else if (islemUst.indexOf('IZINLI') !== -1 || islemUst.indexOf('İZİNLİ') !== -1) {
+          rec.izinli = 'TUM_GUN';
+        } else if (islemUst.indexOf('ADIM_SIFIRLA') !== -1) {
+          rec.sabahIndiSaat = '';
+          rec.sabahBindiSaat = '';
+          rec.aksamBindiSaat = '';
+          rec.aksamIndiSaat = '';
+          rec.sabahGelmedi = false;
+          rec.aksamGelmedi = false;
+        } else if (islemUst.indexOf('SABAH_GELMEDI') !== -1 || islemUst.indexOf('SABAH_GELMEDİ') !== -1) {
+          rec.sabahGelmedi = true;
+          rec.sabahIndiSaat = '';
+        } else if (islemUst.indexOf('AKSAM_GELMEDI') !== -1 || islemUst.indexOf('AKŞAM_GELMEDİ') !== -1) {
+          rec.aksamGelmedi = true;
+          rec.aksamBindiSaat = '';
+        } else if (islemUst.indexOf('SABAH BİNDİ') !== -1 || islemUst.indexOf('SABAH BINDI') !== -1) {
+          rec.sabahBindiSaat = kayitSaat;
+        } else if (islemUst.indexOf('SABAH İNDİ') !== -1 || islemUst.indexOf('SABAH INDI') !== -1) {
+          rec.sabahIndiSaat = kayitSaat;
+          rec.sabahGelmedi = false;
+        } else if (islemUst.indexOf('AKŞAM BİNDİ') !== -1 || islemUst.indexOf('AKSAM BINDI') !== -1) {
+          rec.aksamBindiSaat = kayitSaat;
+          rec.aksamGelmedi = false;
+        } else if (islemUst.indexOf('AKŞAM İNDİ') !== -1 || islemUst.indexOf('AKSAM INDI') !== -1) {
+          rec.aksamIndiSaat = kayitSaat;
+        }
+      }
     }
   }
-  if (sayac === 1) {
-    h.push('<tr><td colspan=' + Q + '6' + Q + ' class=' + Q + 'c' + Q + '>Bu tarihe ait herhangi bir hareket kaydı bulunmamaktadır.</td></tr>');
+
+  // Servis listesini oluştur (Servisler sayfası + öğrencilerdeki olası ek plakalar)
+  var servisSirasi = [];
+  var servisHarita = {};
+  for (var s = 0; s < ham.servisler.length; s++) {
+    var srv = ham.servisler[s];
+    var pn = normalizePlaka(srv.plaka);
+    if (!pn) continue;
+    var obj = {
+      plaka: srv.plaka,
+      normPlaka: pn,
+      hatAdi: srv.hatAdi || srv.guzergah || '',
+      soforAdi: srv.soforAdi || '-',
+      gelisSaat: (servisHareket[pn] && servisHareket[pn].gelisSaat) ? servisHareket[pn].gelisSaat : '—',
+      gelisYontem: (servisHareket[pn] && servisHareket[pn].gelisYontem) ? servisHareket[pn].gelisYontem : 'BEKLENİYOR',
+      ayrilisSaat: (servisHareket[pn] && servisHareket[pn].ayrilisSaat) ? servisHareket[pn].ayrilisSaat : '—',
+      ayrilisYontem: (servisHareket[pn] && servisHareket[pn].ayrilisYontem) ? servisHareket[pn].ayrilisYontem : 'BEKLENİYOR',
+      ogrenciler: [],
+      sabahGelen: 0,
+      aksamBinen: 0,
+      eksik: 0,
+      izinli: 0
+    };
+    servisHarita[pn] = obj;
+    servisSirasi.push(obj);
   }
 
-  h.push('</tbody></table><div class=' + Q + 'footer' + Q + '>');
-  h.push('<div class=' + Q + 'sol' + Q + '>Nöbetçi Öğretmen<br><br><br>' + htmlKacis(nobetciOgretmen) + '<br>(İmza)</div>');
-  h.push('<div class=' + Q + 'sag' + Q + '>Nöbetçi Müdür Yardımcısı<br><br><br>' + htmlKacis(nobetciMudurYrd) + '<br>(İmza)</div>');
-  h.push('<div class=' + Q + 'orta' + Q + '>UYGUNDUR<br>' + htmlKacis(raporTarih) + '<br><br><br>' + htmlKacis(idare.okulMuduru) + '<br>Okul Müdürü<br>(İmza / Mühür)</div>');
-  h.push('</div><p class=' + Q + 'alt' + Q + '>Sistem Altyapısı: ARSLANOĞLU GROUP Servis ve Bilişim Teknolojileri</p></body></html>');
+  for (var i = 0; i < ham.ogrenciler.length; i++) {
+    var o = ham.ogrenciler[i];
+    var opn = normalizePlaka(o.plaka);
+    if (!opn) continue;
+    if (!servisHarita[opn]) {
+      var ekObj = {
+        plaka: o.plaka,
+        normPlaka: opn,
+        hatAdi: o.koyDurak || '',
+        soforAdi: '-',
+        gelisSaat: (servisHareket[opn] && servisHareket[opn].gelisSaat) ? servisHareket[opn].gelisSaat : '—',
+        gelisYontem: (servisHareket[opn] && servisHareket[opn].gelisYontem) ? servisHareket[opn].gelisYontem : 'BEKLENİYOR',
+        ayrilisSaat: (servisHareket[opn] && servisHareket[opn].ayrilisSaat) ? servisHareket[opn].ayrilisSaat : '—',
+        ayrilisYontem: (servisHareket[opn] && servisHareket[opn].ayrilisYontem) ? servisHareket[opn].ayrilisYontem : 'BEKLENİYOR',
+        ogrenciler: [],
+        sabahGelen: 0,
+        aksamBinen: 0,
+        eksik: 0,
+        izinli: 0
+      };
+      servisHarita[opn] = ekObj;
+      servisSirasi.push(ekObj);
+    }
 
-  var dosyaAdi = 'Balsuyu_MTAL_Servis_Raporu_' + raporTarih + '.pdf';
+    var rKayit = ogrByNo[o.okulNo] || ogrByAd[trKucult(o.adSoyad)] || null;
+    var izinKod = rKayit ? (rKayit.izinli || '') : '';
+    var sabahText = '—';
+    var sabahTip = 'bos';
+    if (izinKod === 'TUM_GUN' || izinKod === 'SABAH') {
+      sabahText = 'İZİNLİ';
+      sabahTip = 'izin';
+    } else if (rKayit && rKayit.sabahIndiSaat) {
+      sabahText = '✓ ' + rKayit.sabahIndiSaat;
+      sabahTip = 'ok';
+    } else if (rKayit && rKayit.sabahGelmedi) {
+      sabahText = '✕ YOK';
+      sabahTip = 'yok';
+    }
+
+    var aksamSaat = rKayit ? (rKayit.aksamBindiSaat || rKayit.aksamIndiSaat || '') : '';
+    var aksamText = '—';
+    var aksamTip = 'bos';
+    if (izinKod === 'TUM_GUN' || izinKod === 'AKSAM') {
+      aksamText = 'İZİNLİ';
+      aksamTip = 'izin';
+    } else if (aksamSaat) {
+      aksamText = '✓ ' + aksamSaat;
+      aksamTip = 'ok';
+    } else if (rKayit && rKayit.aksamGelmedi) {
+      aksamText = '✕ YOK';
+      aksamTip = 'yok';
+    }
+
+    var hedefServis = servisHarita[opn];
+    hedefServis.ogrenciler.push({
+      siraNo: hedefServis.ogrenciler.length + 1,
+      okulNo: o.okulNo,
+      adSoyad: o.adSoyad,
+      sinif: o.sinif,
+      sabahText: sabahText,
+      sabahTip: sabahTip,
+      aksamText: aksamText,
+      aksamTip: aksamTip
+    });
+    if (sabahTip === 'ok') hedefServis.sabahGelen++;
+    if (aksamTip === 'ok') hedefServis.aksamBinen++;
+    if (sabahTip === 'yok' || aksamTip === 'yok') hedefServis.eksik++;
+    if (sabahTip === 'izin' || aksamTip === 'izin') hedefServis.izinli++;
+  }
+
+  var toplamOgrenci = 0;
+  var toplamSabahGelen = 0;
+  var toplamAksamBinen = 0;
+  var toplamEksik = 0;
+  var toplamIzinli = 0;
+  for (var t = 0; t < servisSirasi.length; t++) {
+    toplamOgrenci += servisSirasi[t].ogrenciler.length;
+    toplamSabahGelen += servisSirasi[t].sabahGelen;
+    toplamAksamBinen += servisSirasi[t].aksamBinen;
+    toplamEksik += servisSirasi[t].eksik;
+    toplamIzinli += servisSirasi[t].izinli;
+  }
+
+  return {
+    raporTarih: raporTarih,
+    raporGun: raporGun,
+    nobetciOgretmen: gorevliOgretmen || nobetciObj.ogretmen || 'Nöbetçi Öğretmen',
+    nobetciMudurYrd: nobetciObj.mudurYrd || 'Nöbetçi Müdür Yrd.',
+    okulMuduru: idare.okulMuduru || 'Okul Müdürü',
+    servisler: servisSirasi,
+    toplamServis: servisSirasi.length,
+    toplamOgrenci: toplamOgrenci,
+    toplamSabahGelen: toplamSabahGelen,
+    toplamAksamBinen: toplamAksamBinen,
+    toplamEksik: toplamEksik,
+    toplamIzinli: toplamIzinli
+  };
+}
+
+function gunlukOzetSayfasiniGuncelle(ss, ozet) {
+  var sheet = ss.getSheetByName('Gunluk_Ozet');
+  if (!sheet) {
+    sheet = ss.insertSheet('Gunluk_Ozet');
+  } else {
+    try {
+      var mevcutMaxSatir = Math.max(sheet.getLastRow(), 1);
+      var mevcutMaxSutun = Math.max(sheet.getLastColumn(), 10);
+      sheet.getRange(1, 1, mevcutMaxSatir, mevcutMaxSutun).breakApart();
+    } catch (e) {}
+    sheet.clear();
+  }
+
+  var genislikler = [138, 146, 66, 66, 146, 66, 66, 146, 66, 66];
+  for (var c = 0; c < genislikler.length; c++) {
+    sheet.setColumnWidth(c + 1, genislikler[c]);
+  }
+
+  var ozetMetni =
+    ozet.toplamServis + ' Servis • ' + ozet.toplamOgrenci + ' Öğr. (' +
+    ozet.toplamSabahGelen + ' Geldi / ' + ozet.toplamEksik + ' Eksik / ' + ozet.toplamIzinli + ' İzinli)';
+
+  // Üst başlık + sağ üst düzenli bilgi kutusu (Satır 1-3)
+  sheet.getRange(1, 1, 3, 10).setValues([
+    ['T.C. KAHRAMANMARAŞ VALİLİĞİ • ONİKİŞUBAT İLÇE MİLLİ EĞİTİM MÜDÜRLÜĞÜ', '', '', '', '', '', '', 'Tarih / Gün', ozet.raporTarih + ' • ' + ozet.raporGun, ''],
+    ['BALSUYU MESLEKİ VE TEKNİK ANADOLU LİSESİ MÜDÜRLÜĞÜ', '', '', '', '', '', '', 'Nöbetçi Öğrt.', ozet.nobetciOgretmen, ''],
+    ['TAŞIMALI EĞİTİM GÜNLÜK SERVİS DENETİM VE YOKLAMA ÖZET ÇİZELGESİ', '', '', '', '', '', '', 'Genel Özet', ozetMetni, '']
+  ]);
+
+  sheet.getRange('A1:G1').merge().setFontFamily('Arial').setFontSize(8).setFontWeight('bold').setFontColor('#222222').setVerticalAlignment('middle');
+  sheet.getRange('A2:G2').merge().setFontFamily('Arial').setFontSize(12).setFontWeight('bold').setFontColor('#000000').setVerticalAlignment('middle');
+  sheet.getRange('A3:G3').merge().setFontFamily('Arial').setFontSize(9).setFontWeight('bold').setFontColor('#333333').setVerticalAlignment('middle');
+
+  sheet.getRange('H1:H3').setBackground('#EAEAEA').setFontFamily('Arial').setFontSize(8.5).setFontWeight('bold').setFontColor('#000000').setVerticalAlignment('middle');
+  sheet.getRange('I1:J1').merge().setFontFamily('Arial').setFontSize(8.5).setFontWeight('bold').setFontColor('#000000').setVerticalAlignment('middle');
+  sheet.getRange('I2:J2').merge().setFontFamily('Arial').setFontSize(8.5).setFontWeight('bold').setFontColor('#000000').setVerticalAlignment('middle');
+  sheet.getRange('I3:J3').merge().setFontFamily('Arial').setFontSize(8).setFontWeight('bold').setFontColor('#000000').setVerticalAlignment('middle');
+  sheet.getRange('H1:J3').setBorder(true, true, true, true, true, true, '#000000', SpreadsheetApp.BorderStyle.SOLID);
+  sheet.getRange('A3:J3').setBorder(null, null, true, null, null, null, '#000000', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+  sheet.setRowHeight(1, 18);
+  sheet.setRowHeight(2, 22);
+  sheet.setRowHeight(3, 18);
+  sheet.setRowHeight(4, 8);
+
+  // Tablo kolon başlığı (Satır 5)
+  var baslikSatiri = 5;
+  sheet.getRange(baslikSatiri, 1, 1, 10)
+    .setValues([['Plaka & Geliş', 'Öğrenci Ad Soyad', 'Sabah', 'Akşam', 'Öğrenci Ad Soyad', 'Sabah', 'Akşam', 'Öğrenci Ad Soyad', 'Sabah', 'Akşam']])
+    .setBackground('#E5E5E5')
+    .setFontFamily('Arial')
+    .setFontSize(8.5)
+    .setFontWeight('bold')
+    .setFontColor('#000000')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, true, true, '#000000', SpreadsheetApp.BorderStyle.SOLID);
+  sheet.setRowHeight(baslikSatiri, 22);
+
+  var satir = baslikSatiri + 1;
+
+  for (var s = 0; s < ozet.servisler.length; s++) {
+    var srv = ozet.servisler[s];
+    var ogrList = srv.ogrenciler;
+    var perCol = Math.max(1, Math.ceil(ogrList.length / 3));
+
+    var blokDegerler = [];
+    var blokArkaPlan = [];
+    var blokKalinlik = [];
+    var blokStil = [];
+    var blokHiza = [];
+
+    for (var r = 0; r < perCol; r++) {
+      var rowVal = ['', '', '', '', '', '', '', '', '', ''];
+      var rowBg = ['#F5F5F5', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF'];
+      var rowFw = ['bold', 'normal', 'bold', 'bold', 'normal', 'bold', 'bold', 'normal', 'bold', 'bold'];
+      var rowFs = ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal'];
+      var rowAl = ['center', 'left', 'center', 'center', 'left', 'center', 'center', 'left', 'center', 'center'];
+
+      if (ogrList.length === 0 && r === 0) {
+        rowVal[1] = 'Kayıtlı öğrenci bulunmamaktadır';
+      } else {
+        for (var colIdx = 0; colIdx < 3; colIdx++) {
+          var oIdx = colIdx * perCol + r;
+          var base = 1 + colIdx * 3;
+          if (oIdx < ogrList.length) {
+            var og = ogrList[oIdx];
+            rowVal[base] = og.siraNo + '. ' + og.adSoyad;
+            rowVal[base + 1] = og.sabahText;
+            rowVal[base + 2] = og.aksamText;
+
+            if (og.sabahTip === 'yok' || og.aksamTip === 'yok') {
+              rowBg[base] = '#E2E2E2';
+              rowBg[base + 1] = '#E2E2E2';
+              rowBg[base + 2] = '#E2E2E2';
+              rowFw[base] = 'bold';
+            } else if (og.sabahTip === 'izin' || og.aksamTip === 'izin') {
+              rowBg[base] = '#F2F2F2';
+              rowBg[base + 1] = '#F2F2F2';
+              rowBg[base + 2] = '#F2F2F2';
+              rowFs[base] = 'italic';
+              rowFs[base + 1] = 'italic';
+              rowFs[base + 2] = 'italic';
+            }
+          }
+        }
+      }
+      blokDegerler.push(rowVal);
+      blokArkaPlan.push(rowBg);
+      blokKalinlik.push(rowFw);
+      blokStil.push(rowFs);
+      blokHiza.push(rowAl);
+    }
+
+    var plakaMetin = srv.plaka +
+      (srv.hatAdi ? '\n' + srv.hatAdi : '') +
+      '\nGeliş: ' + srv.gelisSaat +
+      '\n[' + srv.gelisYontem + ']';
+    blokDegerler[0][0] = plakaMetin;
+
+    var blokAralik = sheet.getRange(satir, 1, perCol, 10);
+    blokAralik
+      .setValues(blokDegerler)
+      .setBackgrounds(blokArkaPlan)
+      .setFontWeights(blokKalinlik)
+      .setFontStyles(blokStil)
+      .setHorizontalAlignments(blokHiza)
+      .setVerticalAlignment('middle')
+      .setFontFamily('Arial')
+      .setFontSize(8)
+      .setFontColor('#000000')
+      .setBorder(true, true, true, true, true, true, '#555555', SpreadsheetApp.BorderStyle.SOLID);
+
+    var plakaHucre = sheet.getRange(satir, 1, perCol, 1);
+    if (perCol > 1) plakaHucre.merge();
+    plakaHucre
+      .setWrap(true)
+      .setFontSize(8.5)
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle')
+      .setBorder(true, true, true, true, null, null, '#000000', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+
+    for (var rr = 0; rr < perCol; rr++) {
+      sheet.setRowHeight(satir + rr, 17);
+    }
+
+    satir += perCol;
+
+    // Servis alt ayrılış & özet satırı
+    var ayrilisMetin =
+      srv.plaka + ' Okuldan Ayrılış Saati: ' + srv.ayrilisSaat + ' [' + srv.ayrilisYontem + ']' +
+      '   |   Şoför: ' + srv.soforAdi +
+      '   |   Sabah Gelen: ' + srv.sabahGelen + '/' + ogrList.length +
+      '  •  Akşam Binen: ' + srv.aksamBinen +
+      '  •  Eksik: ' + srv.eksik +
+      '  •  İzinli: ' + srv.izinli;
+
+    sheet.getRange(satir, 1, 1, 10)
+      .merge()
+      .setValue(ayrilisMetin)
+      .setBackground('#EFEFEF')
+      .setFontFamily('Arial')
+      .setFontSize(8.5)
+      .setFontWeight('bold')
+      .setFontColor('#000000')
+      .setHorizontalAlignment('left')
+      .setVerticalAlignment('middle')
+      .setBorder(true, true, true, true, null, null, '#000000', SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+    sheet.setRowHeight(satir, 20);
+    satir++;
+  }
+
+  // İmza bloğu
+  sheet.setRowHeight(satir, 10);
+  satir++;
+
+  sheet.getRange(satir, 1, 2, 3).merge()
+    .setValue('Nöbetçi Öğretmen\n\n' + ozet.nobetciOgretmen + ' — İmza')
+    .setFontFamily('Arial').setFontSize(8.5).setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+  sheet.getRange(satir, 4, 2, 3).merge()
+    .setValue('Nöbetçi Müdür Yardımcısı\n\n' + ozet.nobetciMudurYrd + ' — İmza')
+    .setFontFamily('Arial').setFontSize(8.5).setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+  sheet.getRange(satir, 7, 2, 2).merge()
+    .setValue('UYGUNDUR • Okul Müdürü\n\n' + ozet.okulMuduru + ' — İmza / Mühür')
+    .setFontFamily('Arial').setFontSize(8.5).setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+  sheet.getRange(satir, 9, 2, 2).merge()
+    .setValue('ARSLANOĞLU GROUP\nAkıllı Servis Takip Sistemi')
+    .setFontFamily('Arial').setFontSize(8).setFontWeight('bold').setHorizontalAlignment('right').setVerticalAlignment('bottom').setWrap(true);
+
+  sheet.setRowHeight(satir, 22);
+  sheet.setRowHeight(satir + 1, 22);
+  sheet.setHiddenGridlines(true);
+}
+
+function _onayRozetHtml(yontem) {
+  if (yontem === 'QR ONAYLI') {
+    return '<span class=' + Q + 'b-qr' + Q + '>QR ONAYLI</span>';
+  }
+  if (yontem === 'MANUEL ÖĞRT.') {
+    return '<span class=' + Q + 'b-man' + Q + '>MANUEL ÖĞRT.</span>';
+  }
+  return '<span class=' + Q + 'b-bek' + Q + '>' + htmlKacis(yontem || 'BEKLENİYOR') + '</span>';
+}
+
+function gunlukResmiPdfUret(ss, hedefTarih) {
+  var ozet = gunlukOzetVeriHazirla(ss, hedefTarih);
+  try {
+    gunlukOzetSayfasiniGuncelle(ss, ozet);
+  } catch (tabloErr) {}
+
+  var sayfaBasiServis = 4;
+  var toplamServis = ozet.servisler.length;
+  var sayfaSayisi = Math.max(1, Math.ceil(toplamServis / sayfaBasiServis));
+  var ozetSatirMetni =
+    ozet.toplamServis + ' Servis • ' + ozet.toplamOgrenci + ' Öğr. (' +
+    ozet.toplamSabahGelen + ' Geldi / ' + ozet.toplamEksik + ' Eksik / ' + ozet.toplamIzinli + ' İzinli)';
+
+  var h = [];
+  h.push('<!DOCTYPE html><html lang=' + Q + 'tr' + Q + '><head><meta charset=' + Q + 'UTF-8' + Q + '><style>');
+  h.push('@page{size:A4 landscape;margin:7mm;}');
+  h.push('body{font-family:DejaVu Sans,Arial,sans-serif;color:#000;background:#fff;margin:0;font-size:7.5px;}');
+  h.push('table{width:100%;border-collapse:collapse;}');
+  h.push('.hdr-tbl{margin-bottom:5px;border-bottom:1.8px solid #000;padding-bottom:4px;}');
+  h.push('.hdr-tbl td{border:none;vertical-align:middle;padding:0;}');
+  h.push('.meb-box{width:32px;height:32px;border:2px solid #000;border-radius:50%;text-align:center;line-height:30px;font-weight:900;font-size:9px;}');
+  h.push('.hdr-ust{font-size:7.5px;font-weight:bold;color:#222;letter-spacing:0.2px;}');
+  h.push('.hdr-ana{font-size:11px;font-weight:900;color:#000;margin-top:1px;}');
+  h.push('.hdr-alt{font-size:8px;font-weight:bold;color:#333;margin-top:1px;}');
+  h.push('.info-box{border:1.2px solid #000;width:100%;}');
+  h.push('.info-box td{border:0.6px solid #444;padding:2px 6px;font-size:7.5px;text-align:left;}');
+  h.push('.info-k{background:#EAEAEA;font-weight:bold;width:78px;white-space:nowrap;}');
+  h.push('.info-v{font-weight:bold;color:#000;white-space:nowrap;}');
+  h.push('.main-tbl{border:1.5px solid #000;table-layout:fixed;margin-top:4px;}');
+  h.push('.main-tbl th{background:#E5E5E5;color:#000;font-weight:900;font-size:7.2px;padding:3.5px 3px;border:0.9px solid #000;text-align:center;}');
+  h.push('.main-tbl td{border:0.6px solid #555;padding:2.3px 4px;}');
+  h.push('.plk-cell{background:#F5F5F5;border-right:1.5px solid #000 !important;text-align:center;vertical-align:middle;width:106px;}');
+  h.push('.plk-num{font-size:10px;font-weight:900;color:#000;letter-spacing:0.3px;}');
+  h.push('.plk-hat{font-size:6.6px;color:#333;margin-top:1px;margin-bottom:4px;}');
+  h.push('.plk-arr{font-size:7.6px;color:#000;}');
+  h.push('.plk-bdg{margin-top:3px;}');
+  h.push('.b-qr{display:inline-block;border:1.1px solid #000;background:#000;color:#fff;font-size:6.2px;font-weight:900;padding:1px 4px;letter-spacing:0.2px;}');
+  h.push('.b-man{display:inline-block;border:1px dashed #000;background:#fff;color:#000;font-size:6.2px;font-weight:900;padding:1px 4px;}');
+  h.push('.b-bek{display:inline-block;border:0.8px solid #666;background:#fff;color:#444;font-size:6.2px;font-weight:bold;padding:1px 4px;}');
+  h.push('.nm{font-size:7.2px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;}');
+  h.push('.no{font-size:6.6px;color:#444;font-weight:normal;}');
+  h.push('.tm{font-size:7px;font-weight:bold;text-align:center;white-space:nowrap;width:44px;}');
+  h.push('.c-yok{background:#E2E2E2 !important;color:#000 !important;font-weight:900 !important;}');
+  h.push('.c-izin{background:#F2F2F2 !important;color:#222 !important;font-style:italic;}');
+  h.push('.dep-row td{background:#EFEFEF;border-top:1.1px solid #000 !important;border-bottom:1.8px solid #000 !important;font-size:7.3px;padding:3.2px 7px;text-align:left;}');
+  h.push('.sig-tbl{width:100%;margin-top:8px;border:none;}');
+  h.push('.sig-tbl td{border:none;text-align:center;vertical-align:bottom;padding:2px 6px;}');
+  h.push('.sig-role{font-size:7.8px;font-weight:900;margin-bottom:14px;}');
+  h.push('.sig-line{border-top:0.7px dashed #333;font-size:7.2px;padding-top:2px;color:#222;}');
+  h.push('.brand-td{text-align:right !important;vertical-align:bottom !important;font-size:7.2px;font-weight:900;color:#111;width:145px;}');
+  h.push('.brand-sub{font-size:6.3px;font-weight:normal;color:#444;}');
+  h.push('.sayfa-kes{page-break-after:always;}');
+  h.push('</style></head><body>');
+
+  for (var pIdx = 0; pIdx < sayfaSayisi; pIdx++) {
+    var bas = pIdx * sayfaBasiServis;
+    var son = Math.min(bas + sayfaBasiServis, toplamServis);
+    var sayfaServisleri = ozet.servisler.slice(bas, son);
+    var divSinif = (pIdx < sayfaSayisi - 1) ? ' class=' + Q + 'sayfa-kes' + Q : '';
+    var tarihMetni = ozet.raporTarih + ' • ' + ozet.raporGun + (sayfaSayisi > 1 ? ' (Sayfa ' + (pIdx + 1) + '/' + sayfaSayisi + ')' : '');
+
+    h.push('<div' + divSinif + '>');
+    h.push('<table class=' + Q + 'hdr-tbl' + Q + '><tr>');
+    h.push('<td style=' + Q + 'width:40px;' + Q + '><div class=' + Q + 'meb-box' + Q + '>MEB</div></td>');
+    h.push('<td style=' + Q + 'padding-left:6px;' + Q + '>');
+    h.push('<div class=' + Q + 'hdr-ust' + Q + '>T.C. KAHRAMANMARAŞ VALİLİĞİ • ONİKİŞUBAT İLÇE MİLLİ EĞİTİM MÜDÜRLÜĞÜ</div>');
+    h.push('<div class=' + Q + 'hdr-ana' + Q + '>BALSUYU MESLEKİ VE TEKNİK ANADOLU LİSESİ MÜDÜRLÜĞÜ</div>');
+    h.push('<div class=' + Q + 'hdr-alt' + Q + '>TAŞIMALI EĞİTİM GÜNLÜK SERVİS DENETİM VE YOKLAMA ÖZET ÇİZELGESİ</div>');
+    h.push('</td>');
+    h.push('<td style=' + Q + 'width:285px;padding-left:8px;' + Q + '><table class=' + Q + 'info-box' + Q + '>');
+    h.push('<tr><td class=' + Q + 'info-k' + Q + '>Tarih / Gün</td><td class=' + Q + 'info-v' + Q + '>' + htmlKacis(tarihMetni) + '</td></tr>');
+    h.push('<tr><td class=' + Q + 'info-k' + Q + '>Nöbetçi Öğrt.</td><td class=' + Q + 'info-v' + Q + '>' + htmlKacis(ozet.nobetciOgretmen) + '</td></tr>');
+    h.push('<tr><td class=' + Q + 'info-k' + Q + '>Genel Özet</td><td class=' + Q + 'info-v' + Q + '>' + htmlKacis(ozetSatirMetni) + '</td></tr>');
+    h.push('</table></td></tr></table>');
+
+    h.push('<table class=' + Q + 'main-tbl' + Q + '><thead><tr>');
+    h.push('<th style=' + Q + 'width:106px;' + Q + '>Plaka &amp; Geliş</th>');
+    h.push('<th>Öğrenci Ad Soyad</th><th style=' + Q + 'width:44px;' + Q + '>Sabah</th><th style=' + Q + 'width:44px;' + Q + '>Akşam</th>');
+    h.push('<th>Öğrenci Ad Soyad</th><th style=' + Q + 'width:44px;' + Q + '>Sabah</th><th style=' + Q + 'width:44px;' + Q + '>Akşam</th>');
+    h.push('<th>Öğrenci Ad Soyad</th><th style=' + Q + 'width:44px;' + Q + '>Sabah</th><th style=' + Q + 'width:44px;' + Q + '>Akşam</th>');
+    h.push('</tr></thead><tbody>');
+
+    if (sayfaServisleri.length === 0) {
+      h.push('<tr><td colspan=' + Q + '10' + Q + ' style=' + Q + 'text-align:center;padding:14px;' + Q + '>Kayıtlı servis bulunmamaktadır.</td></tr>');
+    } else {
+      for (var sIdx = 0; sIdx < sayfaServisleri.length; sIdx++) {
+        var srv = sayfaServisleri[sIdx];
+        var ogrList = srv.ogrenciler;
+        var perCol = Math.max(1, Math.ceil(ogrList.length / 3));
+
+        for (var r = 0; r < perCol; r++) {
+          h.push('<tr>');
+          if (r === 0) {
+            h.push('<td rowspan=' + Q + perCol + Q + ' class=' + Q + 'plk-cell' + Q + '>');
+            h.push('<div class=' + Q + 'plk-num' + Q + '>' + htmlKacis(srv.plaka) + '</div>');
+            if (srv.hatAdi) {
+              h.push('<div class=' + Q + 'plk-hat' + Q + '>' + htmlKacis(srv.hatAdi) + '</div>');
+            }
+            h.push('<div class=' + Q + 'plk-arr' + Q + '>Geliş: <b>' + htmlKacis(srv.gelisSaat) + '</b></div>');
+            h.push('<div class=' + Q + 'plk-bdg' + Q + '>' + _onayRozetHtml(srv.gelisYontem) + '</div>');
+            h.push('</td>');
+          }
+
+          if (ogrList.length === 0 && r === 0) {
+            h.push('<td colspan=' + Q + '9' + Q + ' style=' + Q + 'text-align:center;color:#555;' + Q + '>Bu servise kayıtlı öğrenci bulunmamaktadır.</td>');
+          } else {
+            for (var col = 0; col < 3; col++) {
+              var oIdx = col * perCol + r;
+              if (oIdx < ogrList.length) {
+                var og = ogrList[oIdx];
+                var cls = (og.sabahTip === 'yok' || og.aksamTip === 'yok') ? ' c-yok' : ((og.sabahTip === 'izin' || og.aksamTip === 'izin') ? ' c-izin' : '');
+                h.push('<td class=' + Q + 'nm' + cls + Q + '><span class=' + Q + 'no' + Q + '>' + og.siraNo + '.</span> ' + htmlKacis(og.adSoyad) + '</td>');
+                h.push('<td class=' + Q + 'tm' + cls + Q + '>' + htmlKacis(og.sabahText) + '</td>');
+                h.push('<td class=' + Q + 'tm' + cls + Q + '>' + htmlKacis(og.aksamText) + '</td>');
+              } else {
+                h.push('<td colspan=' + Q + '3' + Q + '></td>');
+              }
+            }
+          }
+          h.push('</tr>');
+        }
+
+        h.push('<tr class=' + Q + 'dep-row' + Q + '><td colspan=' + Q + '10' + Q + '>');
+        h.push('<b>' + htmlKacis(srv.plaka) + ' Okuldan Ayrılış Saati: ' + htmlKacis(srv.ayrilisSaat) + '</b> &nbsp;' + _onayRozetHtml(srv.ayrilisYontem));
+        h.push(' &nbsp;&nbsp;|&nbsp;&nbsp; <b>Şoför:</b> ' + htmlKacis(srv.soforAdi));
+        h.push(' &nbsp;&nbsp;|&nbsp;&nbsp; <b>Sabah Gelen:</b> ' + srv.sabahGelen + '/' + ogrList.length);
+        h.push(' &nbsp;•&nbsp; <b>Akşam Binen:</b> ' + srv.aksamBinen);
+        h.push(' &nbsp;•&nbsp; <b>Eksik:</b> ' + srv.eksik);
+        h.push(' &nbsp;•&nbsp; <b>İzinli:</b> ' + srv.izinli);
+        h.push('</td></tr>');
+      }
+    }
+
+    h.push('</tbody></table>');
+    h.push('<table class=' + Q + 'sig-tbl' + Q + '><tr>');
+    h.push('<td style=' + Q + 'width:28%;' + Q + '><div class=' + Q + 'sig-role' + Q + '>Nöbetçi Öğretmen</div><div class=' + Q + 'sig-line' + Q + '>' + htmlKacis(ozet.nobetciOgretmen) + ' — İmza</div></td>');
+    h.push('<td style=' + Q + 'width:28%;' + Q + '><div class=' + Q + 'sig-role' + Q + '>Nöbetçi Müdür Yardımcısı</div><div class=' + Q + 'sig-line' + Q + '>' + htmlKacis(ozet.nobetciMudurYrd) + ' — İmza</div></td>');
+    h.push('<td style=' + Q + 'width:28%;' + Q + '><div class=' + Q + 'sig-role' + Q + '>UYGUNDUR • Okul Müdürü</div><div class=' + Q + 'sig-line' + Q + '>' + htmlKacis(ozet.okulMuduru) + ' — İmza / Mühür</div></td>');
+    h.push('<td class=' + Q + 'brand-td' + Q + '>ARSLANOĞLU GROUP<br><span class=' + Q + 'brand-sub' + Q + '>Akıllı Servis Takip Sistemi</span></td>');
+    h.push('</tr></table></div>');
+  }
+
+  h.push('</body></html>');
+
+  var dosyaAdi = 'Balsuyu_MTAL_Gunluk_Ozet_' + ozet.raporTarih + '.pdf';
   var pdf = Utilities.newBlob(h.join(''), 'text/html', 'rapor.html').getAs('application/pdf').setName(dosyaAdi);
   var arsivBilgi = driveArsivle(pdf, dosyaAdi, '');
   var b64 = Utilities.base64Encode(pdf.getBytes());
 
-  return pdfIndirmeHtmlOlustur('Resmi Günlük PDF Raporu Hazır', 'Tarih: ' + raporTarih, dosyaAdi, arsivBilgi, b64);
+  return pdfIndirmeHtmlOlustur(
+    'Resmi Günlük Özet PDF Raporu Hazır',
+    'Tarih: ' + ozet.raporTarih + ' (' + ozet.raporGun + ')',
+    dosyaAdi,
+    arsivBilgi,
+    b64
+  );
 }
 
 // ===========================================================================
