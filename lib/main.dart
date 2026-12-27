@@ -1554,101 +1554,103 @@ class _AnaGecisEkraniState extends State<AnaGecisEkrani> {
   @override
   Widget build(BuildContext context) {
     final bool koyuArkaPlan = aktifSayfa != 3;
+    final Color zeminRenk =
+        koyuArkaPlan ? const Color(0xFF0C0A09) : const Color(0xFFF1F5F9);
     return Scaffold(
-      backgroundColor:
-          koyuArkaPlan ? const Color(0xFF0C0A09) : const Color(0xFFF1F5F9),
+      backgroundColor: zeminRenk,
       body: IndexedStack(index: aktifSayfa, children: sayfalar),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          color:
-              koyuArkaPlan ? const Color(0xFF0C0A09) : const Color(0xFFF1F5F9),
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              height: 48,
-              decoration: siyahDeriDekorasyon(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: const Color(0x99D4AF37),
-                  width: 1.3,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withAlpha(110),
-                    blurRadius: 14,
-                    offset: const Offset(0, 4),
+      bottomNavigationBar: Container(
+        color: zeminRenk,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Container(
+                height: 48,
+                decoration: siyahDeriDekorasyon(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: const Color(0x99D4AF37),
+                    width: 1.3,
                   ),
-                ],
-              ),
-              child: CustomPaint(
-                painter: const _SiyahDeriDokusuPainter(),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Row(
-                    children: List.generate(_sekmeler.length, (i) {
-                      final secili = aktifSayfa == i;
-                      final item = _sekmeler[i];
-                      return Expanded(
-                        flex: secili ? 17 : 10,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            if (aktifSayfa != i) {
-                              HapticFeedback.selectionClick();
-                              setState(() => aktifSayfa = i);
-                            }
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            height: double.infinity,
-                            decoration: secili
-                                ? BoxDecoration(
-                                    borderRadius: BorderRadius.circular(13),
-                                    gradient: const LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        Color(0xFFD4AF37),
-                                        Color(0xFFB8922A),
-                                      ],
-                                    ),
-                                  )
-                                : null,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  item['ikon'] as IconData,
-                                  size: secili ? 18 : 19,
-                                  color: secili
-                                      ? const Color(0xFF0C0A09)
-                                      : const Color(0xFFA89B84),
-                                ),
-                                if (secili) ...[
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      item['etiket'] as String,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Color(0xFF0C0A09),
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.2,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withAlpha(110),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: CustomPaint(
+                  painter: const _SiyahDeriDokusuPainter(),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Row(
+                      children: List.generate(_sekmeler.length, (i) {
+                        final secili = aktifSayfa == i;
+                        final item = _sekmeler[i];
+                        return Expanded(
+                          flex: secili ? 17 : 10,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              if (aktifSayfa != i) {
+                                HapticFeedback.selectionClick();
+                                setState(() => aktifSayfa = i);
+                              }
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOutCubic,
+                              height: double.infinity,
+                              decoration: secili
+                                  ? BoxDecoration(
+                                      borderRadius: BorderRadius.circular(13),
+                                      gradient: const LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          Color(0xFFD4AF37),
+                                          Color(0xFFB8922A),
+                                        ],
+                                      ),
+                                    )
+                                  : null,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    item['ikon'] as IconData,
+                                    size: secili ? 18 : 19,
+                                    color: secili
+                                        ? const Color(0xFF0C0A09)
+                                        : const Color(0xFFA89B84),
+                                  ),
+                                  if (secili) ...[
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        item['etiket'] as String,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Color(0xFF0C0A09),
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.2,
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    }),
+                        );
+                      }),
+                    ),
                   ),
                 ),
               ),
@@ -7777,7 +7779,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
           child: SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 10, 10),
+              padding: EdgeInsets.fromLTRB(12, kIsWeb ? 12 : 8, 10, 10),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
