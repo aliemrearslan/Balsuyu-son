@@ -1481,6 +1481,52 @@ class _ArslanogluAcilisKapsayiciState extends State<ArslanogluAcilisKapsayici>
   }
 }
 
+class _SiyahDeriDokusuPainter extends CustomPainter {
+  const _SiyahDeriDokusuPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pLight = Paint()..color = const Color(0x0BFFFFFF);
+    final pGold = Paint()..color = const Color(0x0CD4AF37);
+    for (double y = 2; y < size.height; y += 6) {
+      for (double x = 2; x < size.width; x += 7) {
+        final offset = ((y ~/ 6) % 2 == 0) ? 0.0 : 3.5;
+        canvas.drawCircle(Offset(x + offset, y), 0.75, pLight);
+      }
+    }
+    for (double y = 5; y < size.height; y += 11) {
+      for (double x = 5; x < size.width; x += 13) {
+        canvas.drawCircle(Offset(x, y), 0.7, pGold);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+BoxDecoration siyahDeriDekorasyon({
+  BorderRadius? borderRadius,
+  Border? border,
+  List<BoxShadow>? boxShadow,
+}) {
+  return BoxDecoration(
+    borderRadius: borderRadius,
+    border: border,
+    boxShadow: boxShadow,
+    gradient: const LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        Color(0xFF1B1714),
+        Color(0xFF0C0A09),
+        Color(0xFF060504),
+      ],
+      stops: [0.0, 0.58, 1.0],
+    ),
+  );
+}
+
 class AnaGecisEkrani extends StatefulWidget {
   const AnaGecisEkrani({super.key});
 
@@ -1498,39 +1544,117 @@ class _AnaGecisEkraniState extends State<AnaGecisEkrani> {
     OgretmenPaneli(),
   ];
 
+  static const List<Map<String, dynamic>> _sekmeler = [
+    {'ikon': Icons.nfc_rounded, 'etiket': 'Öğrenci'},
+    {'ikon': Icons.family_restroom_rounded, 'etiket': 'Veli'},
+    {'ikon': Icons.directions_bus_rounded, 'etiket': 'Şoför'},
+    {'ikon': Icons.admin_panel_settings_rounded, 'etiket': 'Öğretmen'},
+  ];
+
   @override
   Widget build(BuildContext context) {
+    final bool koyuArkaPlan = aktifSayfa != 3;
     return Scaffold(
+      backgroundColor:
+          koyuArkaPlan ? const Color(0xFF0C0A09) : const Color(0xFFF1F5F9),
       body: IndexedStack(index: aktifSayfa, children: sayfalar),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: aktifSayfa,
-        height: 62,
-        backgroundColor: Colors.white,
-        elevation: 4,
-        onDestinationSelected: (index) => setState(() => aktifSayfa = index),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.nfc_outlined),
-            selectedIcon: Icon(Icons.nfc, color: Color(0xFF0A2E26)),
-            label: 'Öğrenci NFC',
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          color:
+              koyuArkaPlan ? const Color(0xFF0C0A09) : const Color(0xFFF1F5F9),
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              height: 48,
+              decoration: siyahDeriDekorasyon(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: const Color(0x99D4AF37),
+                  width: 1.3,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withAlpha(110),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: CustomPaint(
+                painter: const _SiyahDeriDokusuPainter(),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Row(
+                    children: List.generate(_sekmeler.length, (i) {
+                      final secili = aktifSayfa == i;
+                      final item = _sekmeler[i];
+                      return Expanded(
+                        flex: secili ? 17 : 10,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (aktifSayfa != i) {
+                              HapticFeedback.selectionClick();
+                              setState(() => aktifSayfa = i);
+                            }
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOutCubic,
+                            height: double.infinity,
+                            decoration: secili
+                                ? BoxDecoration(
+                                    borderRadius: BorderRadius.circular(13),
+                                    gradient: const LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        Color(0xFFD4AF37),
+                                        Color(0xFFB8922A),
+                                      ],
+                                    ),
+                                  )
+                                : null,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  item['ikon'] as IconData,
+                                  size: secili ? 18 : 19,
+                                  color: secili
+                                      ? const Color(0xFF0C0A09)
+                                      : const Color(0xFFA89B84),
+                                ),
+                                if (secili) ...[
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      item['etiket'] as String,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Color(0xFF0C0A09),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+              ),
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.family_restroom_outlined),
-            selectedIcon: Icon(Icons.family_restroom, color: Color(0xFF0A2E26)),
-            label: 'Veli Takip',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.directions_bus_outlined),
-            selectedIcon: Icon(Icons.directions_bus, color: Color(0xFF0A2E26)),
-            label: 'Şoför Paneli',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.admin_panel_settings_outlined),
-            selectedIcon:
-                Icon(Icons.admin_panel_settings, color: Color(0xFF0A2E26)),
-            label: 'Öğretmen',
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -3176,27 +3300,46 @@ class _VeliPaneliState extends State<VeliPaneli> {
     final sonSaat = veliOgrencisi!.saat;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: const Color(0xFF0C0A09),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0A2E26),
+        backgroundColor: const Color(0xFF0D0B0A),
         foregroundColor: Colors.white,
-        elevation: 3,
+        elevation: 2,
+        shape: const Border(
+          bottom: BorderSide(color: Color(0x8CD4AF37), width: 1.2),
+        ),
         title: Row(
           children: [
-            mebLogoRozeti(),
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFD4AF37), width: 1.3),
+              ),
+              child: ClipOval(
+                child: Image.asset('assets/arslanoglu_logo.jpg',
+                    fit: BoxFit.cover),
+              ),
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'BALSUYU MTAL — VELİ TAKİP',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                    'ARSLANOĞLU — VELİ TAKİP',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 11,
+                      color: Color(0xFFFDE68A),
+                      letterSpacing: 0.4,
+                    ),
                   ),
                   Text(
                     'Nöbetçi: $aktifNobetciAd',
                     style:
-                        const TextStyle(fontSize: 10, color: Colors.tealAccent),
+                        const TextStyle(fontSize: 10, color: Color(0xFFA8A29E)),
                   ),
                 ],
               ),
@@ -4186,25 +4329,52 @@ class _SoforPaneliState extends State<SoforPaneli> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: const Color(0xFF0C0A09),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF1E293B),
+        backgroundColor: const Color(0xFF0D0B0A),
         foregroundColor: Colors.white,
-        elevation: 3,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        elevation: 2,
+        shape: const Border(
+          bottom: BorderSide(color: Color(0x8CD4AF37), width: 1.2),
+        ),
+        title: Row(
           children: [
-            Text(
-              '${soforServisi!.plaka} — Kaptan Paneli',
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: Colors.amberAccent,
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFD4AF37), width: 1.3),
+              ),
+              child: ClipOval(
+                child: Image.asset('assets/arslanoglu_logo.jpg',
+                    fit: BoxFit.cover),
               ),
             ),
-            Text(
-              '${soforServisi!.soforAdi} • ${aksamModu ? '🌇 Akşam Seferi' : '🌅 Sabah Seferi'}',
-              style: const TextStyle(fontSize: 10.5, color: Colors.white70),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${soforServisi!.plaka} — Kaptan Paneli',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12.5,
+                      color: Color(0xFFFDE68A),
+                    ),
+                  ),
+                  Text(
+                    '${soforServisi!.soforAdi} • ${aksamModu ? '🌇 Akşam Seferi' : '🌅 Sabah Seferi'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(fontSize: 10, color: Color(0xFFA8A29E)),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -6608,149 +6778,39 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
           }).toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F6F8),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0A2E26),
-        foregroundColor: Colors.white,
-        elevation: 3,
-        title: Row(
-          children: [
-            mebLogoRozeti(),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'BALSUYU MTAL — NÖBETÇİ PANELİ',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  Text(
-                    'Nöbetçi: ${seciliOgretmen?.adSoyad ?? 'Öğretmen'}',
-                    style: const TextStyle(fontSize: 10, color: Colors.white70),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          if (_bekleyenTopluKayitlar.isNotEmpty || _topluGonderiliyor)
-            Padding(
-              padding: const EdgeInsets.only(right: 2),
-              child: Center(
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.teal.shade700,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(
-                        width: 10,
-                        height: 10,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.8,
-                          color: Colors.white,
-                        ),
-                      ),
-                      if (_bekleyenTopluKayitlar.isNotEmpty) ...[
-                        const SizedBox(width: 4),
-                        Text(
-                          '${_bekleyenTopluKayitlar.length}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            )
-          else if (_senkronBasariliRozet)
-            const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: Icon(
-                Icons.cloud_done_rounded,
-                color: Colors.tealAccent,
-                size: 18,
-              ),
-            ),
-          IconButton(
-            icon:
-                const Icon(Icons.refresh, color: Colors.tealAccent, size: 20),
-            tooltip: 'Canlı Yenile',
-            onPressed: yukleniyor ? null : () => verileriYenile(),
-          ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.picture_as_pdf_rounded,
-                color: Colors.amberAccent, size: 22),
-            tooltip: 'Resmi MEB PDF Raporları',
-            onSelected: (secim) {
-              if (token == null) return;
-              if (secim == 'gunluk') {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Resmi MEB İmzalı Günlük PDF Hazırlanıyor...'),
-                  ),
-                );
-                linkAc(
-                  context,
-                  '$googleTabloWebhookUrl?islem=pdf_indir&token=$token',
-                );
-              } else if (secim == 'puantaj') {
-                final tr = DateTime.now().toUtc().add(const Duration(hours: 3));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('MEB Aylık Servis Puantaj PDF Hazırlanıyor...'),
-                  ),
-                );
-                linkAc(
-                  context,
-                  '$googleTabloWebhookUrl?islem=aylik_puantaj_pdf&yil=${tr.year}&ay=${tr.month}&token=$token',
-                );
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'gunluk',
-                child: Text('📄 Günlük Resmi Yoklama PDF'),
-              ),
-              PopupMenuItem(
-                value: 'puantaj',
-                child: Text('🏛️ MEB Aylık Servis Puantaj PDF'),
-              ),
-            ],
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout_rounded, size: 20),
-            tooltip: 'Çıkış',
-            onPressed: ogretmenCikisYap,
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
+      backgroundColor: const Color(0xFFF1F5F9),
       body: aktifServis == null
-          ? const Center(child: Text('Kayıtlı servis bulunamadı.'))
+          ? Column(
+              children: [
+                _ustDeriPanel(
+                  aktifServis: null,
+                  binenSayisi: 0,
+                  inenSayisi: 0,
+                  eveUlasanSayisi: 0,
+                  beklenenSayisi: 0,
+                ),
+                const Expanded(
+                  child: Center(child: Text('Kayıtlı servis bulunamadı.')),
+                ),
+              ],
+            )
           : Column(
               children: [
+                // ÜST ÖNERİ B: Birleşik Siyah Deri Üst Gösterge + Plaka Seçici + Modern Küçük Sayaç Şeridi
+                _ustDeriPanel(
+                  aktifServis: aktifServis,
+                  binenSayisi: binenSayisi,
+                  inenSayisi: inenSayisi,
+                  eveUlasanSayisi: eveUlasanSayisi,
+                  beklenenSayisi: beklenenSayisi,
+                ),
                 if (duyuru != null ||
                     (durumMap['soforUyarisi'] ?? '').isNotEmpty ||
                     (soforSayimSaat.isNotEmpty && !aksamHareket) ||
                     kuyrukSayisi > 0 ||
                     guvenlikUyarilari.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                     child: Column(
                       children: [
                         duyurularBandiWidget(duyurular),
@@ -6761,27 +6821,27 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                             margin: const EdgeInsets.only(bottom: 4),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 7,
+                              vertical: 6,
                             ),
                             decoration: BoxDecoration(
                               color: Colors.amber.shade100,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: Colors.amber.shade800,
-                                width: 1.4,
+                                width: 1.3,
                               ),
                             ),
                             child: Row(
                               children: [
                                 Icon(Icons.front_hand_rounded,
-                                    color: Colors.amber.shade900, size: 18),
-                                const SizedBox(width: 8),
+                                    color: Colors.amber.shade900, size: 17),
+                                const SizedBox(width: 7),
                                 Expanded(
                                   child: Text(
                                     '✋ ŞOFÖR SAYIMI TAMAMLADI ($soforSayimSaat): ${soforSayimNot.isNotEmpty ? soforSayimNot : 'QR hareket onayı bekleniyor'}',
                                     style: TextStyle(
                                       color: Colors.amber.shade900,
-                                      fontSize: 10.5,
+                                      fontSize: 10,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -6793,9 +6853,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                     foregroundColor: Colors.white,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 8,
-                                      vertical: 4,
+                                      vertical: 3,
                                     ),
-                                    minimumSize: const Size(0, 28),
+                                    minimumSize: const Size(0, 26),
                                   ),
                                   onPressed: islemYapiliyor
                                       ? null
@@ -6803,7 +6863,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                   child: const Text(
                                     'QR Onayla',
                                     style: TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 9.5,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -6818,7 +6878,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                             width: double.infinity,
                             margin: const EdgeInsets.only(bottom: 4),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
+                                horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
                               color: Colors.red.shade900,
                               borderRadius: BorderRadius.circular(8),
@@ -6835,157 +6895,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                       ],
                     ),
                   ),
-                Container(
-                  margin:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: gorevBasladi
-                        ? const Color(0xFFDCFCE7)
-                        : const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: gorevBasladi ? Colors.green : Colors.orange,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        gorevBasladi
-                            ? Icons.verified
-                            : Icons.access_time_filled,
-                        color: gorevBasladi
-                            ? Colors.green.shade800
-                            : Colors.orange.shade800,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          gorevBasladi
-                              ? 'Görev Başındasınız (Saat: $gorevSaati)'
-                              : 'Henüz göreve başlama bildirimi yapmadınız!',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: gorevBasladi
-                                ? Colors.green.shade900
-                                : Colors.orange.shade900,
-                          ),
-                        ),
-                      ),
-                      if (!gorevBasladi)
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.teal.shade800,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            minimumSize: const Size(60, 28),
-                          ),
-                          onPressed: islemYapiliyor
-                              ? null
-                              : () async {
-                                  if (token == null) return;
-                                  setState(() => islemYapiliyor = true);
-                                  final res = await apiPost({
-                                    'token': token,
-                                    'plaka': '-',
-                                    'koy': 'Okul Girişi',
-                                    'adSoyad':
-                                        seciliOgretmen?.adSoyad ?? 'Nöbetçi',
-                                    'sinif': '-',
-                                    'islem': 'OGRETMEN_GOREVE_BASLADI',
-                                    'yontem': 'Öğretmen Butonu',
-                                    'ogretmen':
-                                        seciliOgretmen?.adSoyad ?? 'Nöbetçi',
-                                  });
-                                  if (!mounted) return;
-                                  setState(() => islemYapiliyor = false);
-                                  if (res['basarili'] == true) {
-                                    final now = DateTime.now();
-                                    final s = (res['saat'] != null &&
-                                            res['saat'].toString().isNotEmpty)
-                                        ? res['saat'].toString()
-                                        : '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-                                    setState(() {
-                                      gorevBasladi = true;
-                                      gorevSaati = s;
-                                    });
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        backgroundColor: Colors.green,
-                                        content: Text(
-                                          'Göreve başlama bildirimi müdüre iletildi!',
-                                        ),
-                                      ),
-                                    );
-                                  } else if (res['yetkisiz'] == true) {
-                                    await _yetkisizKontrol(res);
-                                  } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        backgroundColor: Colors.red.shade900,
-                                        content: Text(
-                                          (res['hata'] ??
-                                                  'Bildirim gönderilemedi.')
-                                              .toString(),
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
-                          child: const Text(
-                            'Göreve Başla',
-                            style: TextStyle(
-                                fontSize: 10, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                Container(
-                  margin:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-                  height: 40,
-                  child: TextField(
-                    controller: genelAramaController,
-                    onChanged: (val) =>
-                        setState(() => aramaKelimesi = val.trim()),
-                    decoration: InputDecoration(
-                      hintText: 'Öğrenci No veya İsimle Ara (Tüm Okul)...',
-                      hintStyle:
-                          const TextStyle(fontSize: 11, color: Colors.grey),
-                      prefixIcon:
-                          const Icon(Icons.search, size: 18, color: Colors.teal),
-                      suffixIcon: aramaKelimesi.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 16),
-                              onPressed: () {
-                                genelAramaController.clear();
-                                setState(() => aramaKelimesi = '');
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: Colors.white,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: Colors.teal.shade200),
-                      ),
-                    ),
-                  ),
-                ),
-                Container(
-                  margin:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.teal.shade200),
-                  ),
+                // 3 Servis Aksiyon Butonu
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 3),
                   child: Row(
                     children: [
                       Expanded(
@@ -6995,18 +6907,25 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                 ? Colors.teal.shade900
                                 : Colors.teal.shade700,
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 6),
+                            minimumSize: const Size(0, 32),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
                           ),
                           icon: Icon(
                             sabahGeldi
                                 ? Icons.check_circle
                                 : Icons.qr_code_scanner,
-                            size: 14,
+                            size: 13,
                           ),
                           label: Text(
                             sabahGeldi
                                 ? '1. Geldi ($sabahGeldiSaat)'
                                 : '1. Servis Geldi',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 fontSize: 9, fontWeight: FontWeight.bold),
                           ),
@@ -7018,7 +6937,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                   ),
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
@@ -7028,13 +6947,18 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                     ? Colors.blue.shade700
                                     : Colors.grey.shade400),
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 6),
+                            minimumSize: const Size(0, 32),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
                           ),
                           icon: Icon(
                             sabahTamam
                                 ? Icons.verified
                                 : Icons.check_circle_outline,
-                            size: 14,
+                            size: 13,
                           ),
                           label: Text(
                             sabahTamam
@@ -7042,6 +6966,8 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                 : (_yokSeti(normPlaka).isNotEmpty
                                     ? '2. Bitir (${_yokSeti(normPlaka).length} Yok)'
                                     : '2. Sabah Bitti'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 fontSize: 9, fontWeight: FontWeight.bold),
                           ),
@@ -7052,7 +6978,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                               : () => _sabahYoklamaBitirOnayAc(aktifServis),
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
@@ -7060,18 +6986,25 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                 ? Colors.amber.shade900
                                 : Colors.amber.shade800,
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 6),
+                            minimumSize: const Size(0, 32),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
                           ),
                           icon: Icon(
                             aksamHareket
                                 ? Icons.done_all
                                 : Icons.directions_bus,
-                            size: 14,
+                            size: 13,
                           ),
                           label: Text(
                             aksamHareket
                                 ? '3. Yolda ($aksamHareketSaat)'
                                 : '3. Hareket (QR)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 fontSize: 9, fontWeight: FontWeight.bold),
                           ),
@@ -7083,70 +7016,52 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                     ],
                   ),
                 ),
+                // Kompakt Arama Çubuğu
                 Container(
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: servisler.length,
-                    itemBuilder: (context, index) {
-                      final seciliMi = index == seciliServisIndex;
-                      final s = servisler[index];
-                      final sDur = servisDurumlari[normalizePlaka(s.plaka)] ?? {};
-                      final sayimBekliyor =
-                          (sDur['soforSayimSaat'] ?? '').isNotEmpty &&
-                              (sDur['aksamHareket'] ?? '').isEmpty;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: FilterChip(
-                          selected: seciliMi,
-                          label: Text(
-                            '${sayimBekliyor ? '✋ ' : ''}${s.plaka}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                              color: seciliMi ? Colors.white : Colors.black87,
-                            ),
-                          ),
-                          selectedColor: const Color(0xFF0A2E26),
-                          backgroundColor: sayimBekliyor
-                              ? Colors.amber.shade100
-                              : Colors.white,
-                          onSelected: (val) => setState(() {
-                            seciliServisIndex = index;
-                            genelAramaController.clear();
-                            aramaKelimesi = '';
-                          }),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-                  child: Row(
-                    children: [
-                      _sayacKutusu(
-                          'Serviste', binenSayisi, Colors.green.shade700),
-                      const SizedBox(width: 5),
-                      _sayacKutusu('Okulda', inenSayisi, Colors.blue.shade700),
-                      const SizedBox(width: 5),
-                      _sayacKutusu(
-                          'Eve Ulaştı', eveUlasanSayisi, Colors.teal.shade700),
-                      const SizedBox(width: 5),
-                      _sayacKutusu(
-                          'Beklenen', beklenenSayisi, Colors.orange.shade800),
-                    ],
+                  margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                  height: 34,
+                  child: TextField(
+                    controller: genelAramaController,
+                    onChanged: (val) =>
+                        setState(() => aramaKelimesi = val.trim()),
+                    style: const TextStyle(fontSize: 12),
+                    decoration: InputDecoration(
+                      hintText: 'Öğrenci No veya İsimle Ara (Tüm Okul)...',
+                      hintStyle:
+                          const TextStyle(fontSize: 11, color: Colors.grey),
+                      prefixIcon: const Icon(Icons.search,
+                          size: 17, color: Color(0xFF94A3B8)),
+                      suffixIcon: aramaKelimesi.isNotEmpty
+                          ? IconButton(
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(Icons.clear, size: 15),
+                              onPressed: () {
+                                genelAramaController.clear();
+                                setState(() => aramaKelimesi = '');
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(9),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(9),
+                        borderSide: const BorderSide(
+                            color: Color(0xFFD4AF37), width: 1.3),
+                      ),
+                    ),
                   ),
                 ),
                 if (!sabahGeldi && !sabahTamam)
                   Container(
                     width: double.infinity,
-                    margin:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF3C7),
                       borderRadius: BorderRadius.circular(8),
@@ -7155,13 +7070,13 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                     child: Row(
                       children: [
                         Icon(Icons.lock_outline_rounded,
-                            size: 16, color: Colors.amber.shade900),
+                            size: 15, color: Colors.amber.shade900),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             'Öğrenci "2. Okula İndi" butonlarını açmak için önce yukarıdan "1. Servis Geldi" butonuna basınız.',
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 9.8,
                               fontWeight: FontWeight.bold,
                               color: Colors.amber.shade900,
                             ),
@@ -7173,10 +7088,9 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                 if (_yokSeti(normPlaka).isNotEmpty)
                   Container(
                     width: double.infinity,
-                    margin:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEE2E2),
                       borderRadius: BorderRadius.circular(8),
@@ -7185,7 +7099,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                     child: Row(
                       children: [
                         Icon(Icons.cancel_rounded,
-                            size: 16, color: Colors.red.shade800),
+                            size: 15, color: Colors.red.shade800),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
@@ -7193,7 +7107,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                             '${aktifServis.ogrenciler.where((o) => _yokSeti(normPlaka).contains(o.id)).map((o) => o.adSoyad).join(', ')} '
                             '• "${sabahTamam ? '3. Hareket' : '2. Sabah Bitti'}" dediğinizde kalanlar otomatik onaylanır.',
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 9.8,
                               fontWeight: FontWeight.bold,
                               color: Colors.red.shade900,
                             ),
@@ -7219,6 +7133,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                       ],
                     ),
                   ),
+                // KART ÖNERİ 1: Lazer Hizalı 3 Sabit Sütunlu (İsim | ✕ | Sabit Buton | ⋮) Öğrenci Listesi
                 Expanded(
                   child: arananOgrenciler.isEmpty
                       ? const Center(
@@ -7231,8 +7146,7 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                           key: PageStorageKey<String>(
                               'ogretmen_liste_$normPlaka'),
                           controller: _listeScrollController,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 2),
+                          padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
                           itemCount: arananOgrenciler.length,
                           itemBuilder: (context, index) {
                             final ogr = arananOgrenciler[index];
@@ -7240,9 +7154,6 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                             final baskaServisteMi = aramaKelimesi.isNotEmpty &&
                                 normalizePlaka(buOgrencininPlakasi) !=
                                     normPlaka;
-                            final sinifKisa = ogr.sinif.isNotEmpty
-                                ? ogr.sinif.split('/')[0]
-                                : '-';
                             final bool yokSecili = !baskaServisteMi &&
                                 _yokSeti(normPlaka).contains(ogr.id);
                             final bool yokButonuGoster = !baskaServisteMi &&
@@ -7253,352 +7164,999 @@ class _OgretmenPaneliState extends State<OgretmenPaneli> {
                                         !aksamHareket &&
                                         ogr.adim >= 2 &&
                                         ogr.adim < 3));
+                            final Color durumSeritRengi = _kartDurumCizgiRengi(
+                              ogr,
+                              yokSecili: yokSecili,
+                            );
+                            final bool sabahIndiKilitli =
+                                ogr.adim == 1 && !sabahGeldi;
 
-                            return Card(
+                            return Container(
                               key: ValueKey<String>('ogr_${ogr.id}'),
-                              elevation: 1,
                               margin: const EdgeInsets.only(bottom: 6),
-                              color: _kartRengi(ogr, yokSecili: yokSecili),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                side: BorderSide(
-                                  color: _kartKenarlikRengi(
-                                    ogr,
-                                    yokSecili: yokSecili,
-                                  ),
-                                  width: yokSecili ? 1.8 : 1.2,
+                              decoration: BoxDecoration(
+                                color: yokSecili ||
+                                        ogr.durum == 'gelmedi' ||
+                                        ogr.durum == 'aksam_gelmedi'
+                                    ? const Color(0xFFFEF2F2)
+                                    : (ogr.izinli.isNotEmpty
+                                        ? const Color(0xFFF5F3FF)
+                                        : Colors.white),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: yokSecili
+                                      ? const Color(0xFFFCA5A5)
+                                      : const Color(0xFFE2E8F0),
+                                  width: yokSecili ? 1.3 : 1.0,
                                 ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withAlpha(8),
+                                    blurRadius: 3,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
                               ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
-                                child: Row(
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 16,
-                                      backgroundColor: Colors.white,
-                                      child: Text(
-                                        sinifKisa,
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.teal,
-                                        ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(9),
+                                child: IntrinsicHeight(
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      // Sol 3.5px Durum Şeridi
+                                      Container(
+                                        width: 3.5,
+                                        color: durumSeritRengi,
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            ogr.adSoyad,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 13,
-                                              color: Color(0xFF1E293B),
-                                            ),
-                                          ),
-                                          Text(
-                                            'No: ${ogr.id} | Sınıf: ${ogr.sinif} | Durak: ${ogr.koyDurak}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              color: Color(0xFF64748B),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          if (ogr.izinli.isNotEmpty)
-                                            Text(
-                                              '📋 İZİNLİ (${ogr.izinli == 'SABAH' ? 'Sabah' : (ogr.izinli == 'AKSAM' ? 'Akşam' : 'Tüm Gün')})',
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.deepPurple,
-                                              ),
-                                            )
-                                          else
-                                            _ogretmenDurumRozeti(
-                                              ogr,
-                                              yokSecili: yokSecili,
-                                            ),
-                                          if (baskaServisteMi)
-                                            Text(
-                                              'SERVİSİ: $buOgrencininPlakasi',
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.indigo,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                    Row(
-                                      children: [
-                                        if (baskaServisteMi)
-                                          ElevatedButton(
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: Colors.indigo,
-                                              foregroundColor: Colors.white,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 3),
-                                              minimumSize: const Size(60, 26),
-                                            ),
-                                            onPressed: () {
-                                              final oIndex =
-                                                  servisler.indexWhere(
-                                                (s) =>
-                                                    normalizePlaka(s.plaka) ==
-                                                    normalizePlaka(
-                                                        buOgrencininPlakasi),
-                                              );
-                                              if (oIndex != -1) {
-                                                setState(() {
-                                                  seciliServisIndex = oIndex;
-                                                  genelAramaController.clear();
-                                                  aramaKelimesi = '';
-                                                });
-                                                ScaffoldMessenger.of(context)
-                                                    .showSnackBar(
-                                                  SnackBar(
-                                                    content: Text(
-                                                      '$buOgrencininPlakasi servisine yönlendirildiniz!',
-                                                    ),
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                            child: const Text(
-                                              'Servise Git',
-                                              style: TextStyle(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          )
-                                        else ...[
-                                          if (yokButonuGoster)
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                  right: 4),
-                                              child: Tooltip(
-                                                message: yokSecili
-                                                    ? 'Eksik işaretini kaldır'
-                                                    : 'Serviste Yok (Eksik) İşaretle',
+                                      Expanded(
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                              9, 6, 4, 6),
+                                          child: Row(
+                                            children: [
+                                              // SOL SÜTUN: Öğrenci Bilgisi (dokununca hızlı menü açılır)
+                                              Expanded(
                                                 child: InkWell(
                                                   borderRadius:
                                                       BorderRadius.circular(6),
-                                                  onTap: islemYapiliyor
+                                                  onTap: baskaServisteMi
                                                       ? null
                                                       : () =>
-                                                          _servisteYokDegistir(
-                                                            normPlaka,
+                                                          _ogrenciAksiyonMenusuAc(
                                                             ogr,
+                                                            plaka,
                                                           ),
-                                                  child: Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 7,
-                                                      vertical: 5,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color: yokSecili
-                                                          ? Colors.red.shade700
-                                                          : Colors.red.shade50,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              6),
-                                                      border: Border.all(
-                                                        color:
-                                                            Colors.red.shade700,
-                                                        width: 1.4,
-                                                      ),
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        Icon(
-                                                          Icons.close_rounded,
-                                                          size: 14,
-                                                          color: yokSecili
-                                                              ? Colors.white
-                                                              : Colors
-                                                                  .red.shade700,
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
+                                                    children: [
+                                                      Text(
+                                                        ogr.adSoyad,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          fontSize: 12.2,
+                                                          color:
+                                                              Color(0xFF0F172A),
                                                         ),
-                                                        if (yokSecili)
-                                                          const Text(
-                                                            ' YOK',
-                                                            style: TextStyle(
-                                                              color:
-                                                                  Colors.white,
-                                                              fontSize: 8.5,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .bold,
-                                                            ),
+                                                      ),
+                                                      Text(
+                                                        '${ogr.sinif} • ${ogr.koyDurak} • No:${ogr.id}',
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          fontSize: 9.2,
+                                                          color:
+                                                              Color(0xFF64748B),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 1),
+                                                      if (baskaServisteMi)
+                                                        Text(
+                                                          'SERVİSİ: $buOgrencininPlakasi',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 9.2,
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                            color:
+                                                                Colors.indigo,
                                                           ),
-                                                      ],
-                                                    ),
+                                                        )
+                                                      else if (ogr
+                                                          .izinli.isNotEmpty)
+                                                        Text(
+                                                          '📋 İZİNLİ (${ogr.izinli == 'SABAH' ? 'Sabah' : (ogr.izinli == 'AKSAM' ? 'Akşam' : 'Tüm Gün')})',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 9.2,
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                            color: Colors
+                                                                .deepPurple,
+                                                          ),
+                                                        )
+                                                      else
+                                                        _ogretmenDurumRozeti(
+                                                          ogr,
+                                                          yokSecili: yokSecili,
+                                                        ),
+                                                    ],
                                                   ),
                                                 ),
                                               ),
-                                            ),
-                                          if (ogr.adim < 4 &&
-                                              ogr.izinli != 'TUM_GUN')
-                                            Builder(
-                                              builder: (ctx) {
-                                                final bool sabahIndiKilitli =
-                                                    ogr.adim == 1 &&
-                                                        !sabahGeldi;
-                                                return ElevatedButton(
-                                                  style:
-                                                      ElevatedButton.styleFrom(
-                                                    backgroundColor:
-                                                        sabahIndiKilitli
-                                                            ? Colors
-                                                                .grey.shade400
-                                                            : (ogr.adim % 2 ==
-                                                                    0)
-                                                                ? Colors.green
-                                                                    .shade700
-                                                                : Colors.blue
+                                              const SizedBox(width: 6),
+                                              // SABİT 28px ✕ SÜTUNU (tüm satırlarda jilet gibi aynı hizada!)
+                                              SizedBox(
+                                                width: 28,
+                                                height: 28,
+                                                child: yokButonuGoster
+                                                    ? Tooltip(
+                                                        message: yokSecili
+                                                            ? 'Eksik işaretini kaldır'
+                                                            : 'Serviste Yok (Eksik)',
+                                                        child: InkWell(
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(7),
+                                                          onTap: islemYapiliyor
+                                                              ? null
+                                                              : () =>
+                                                                  _servisteYokDegistir(
+                                                                    normPlaka,
+                                                                    ogr,
+                                                                  ),
+                                                          child: Container(
+                                                            alignment: Alignment
+                                                                .center,
+                                                            decoration:
+                                                                BoxDecoration(
+                                                              color: yokSecili
+                                                                  ? Colors.red
+                                                                      .shade700
+                                                                  : const Color(
+                                                                      0xFFFEF2F2),
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          7),
+                                                              border:
+                                                                  Border.all(
+                                                                color: Colors
+                                                                    .red
                                                                     .shade700,
-                                                    disabledBackgroundColor:
-                                                        Colors.grey.shade300,
-                                                    disabledForegroundColor:
-                                                        Colors.grey.shade700,
-                                                    foregroundColor:
-                                                        Colors.white,
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 3,
-                                                    ),
-                                                    minimumSize:
-                                                        const Size(55, 26),
-                                                  ),
-                                                  onPressed: (islemYapiliyor ||
-                                                          sabahIndiKilitli)
-                                                      ? null
-                                                      : () {
-                                                          _yokSeti(normPlaka)
-                                                              .remove(ogr.id);
-                                                          adimiIlerlet(
-                                                            ogr,
-                                                            plaka,
-                                                          );
-                                                        },
-                                                  child: Text(
-                                                    sabahIndiKilitli
-                                                        ? '🔒 2. Okula İndi'
-                                                        : _siradakiButonMetni(
-                                                            ogr.adim,
+                                                                width: 1.3,
+                                                              ),
+                                                            ),
+                                                            child: Icon(
+                                                              Icons
+                                                                  .close_rounded,
+                                                              size: 15,
+                                                              color: yokSecili
+                                                                  ? Colors.white
+                                                                  : Colors.red
+                                                                      .shade700,
+                                                            ),
                                                           ),
-                                                    style: const TextStyle(
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
+                                                        ),
+                                                      )
+                                                    : const SizedBox.shrink(),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              // SABİT 88px AKSİYON BUTONU SÜTUNU
+                                              SizedBox(
+                                                width: 88,
+                                                height: 28,
+                                                child: baskaServisteMi
+                                                    ? ElevatedButton(
+                                                        style: ElevatedButton
+                                                            .styleFrom(
+                                                          backgroundColor:
+                                                              Colors.indigo,
+                                                          foregroundColor:
+                                                              Colors.white,
+                                                          padding:
+                                                              EdgeInsets.zero,
+                                                          elevation: 0,
+                                                          shape:
+                                                              RoundedRectangleBorder(
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        7),
+                                                          ),
+                                                        ),
+                                                        onPressed: () {
+                                                          final oIndex =
+                                                              servisler
+                                                                  .indexWhere(
+                                                            (s) =>
+                                                                normalizePlaka(
+                                                                    s.plaka) ==
+                                                                normalizePlaka(
+                                                                    buOgrencininPlakasi),
+                                                          );
+                                                          if (oIndex != -1) {
+                                                            setState(() {
+                                                              seciliServisIndex =
+                                                                  oIndex;
+                                                              genelAramaController
+                                                                  .clear();
+                                                              aramaKelimesi =
+                                                                  '';
+                                                            });
+                                                            if (_listeScrollController
+                                                                .hasClients) {
+                                                              _listeScrollController
+                                                                  .jumpTo(0);
+                                                            }
+                                                          }
+                                                        },
+                                                        child: const Text(
+                                                          'Servise Git',
+                                                          style: TextStyle(
+                                                            fontSize: 9.2,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                          ),
+                                                        ),
+                                                      )
+                                                    : (ogr.izinli == 'TUM_GUN'
+                                                        ? Container(
+                                                            alignment: Alignment
+                                                                .center,
+                                                            decoration:
+                                                                BoxDecoration(
+                                                              color: const Color(
+                                                                  0xFFEDE9FE),
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          7),
+                                                            ),
+                                                            child: const Text(
+                                                              'İZİNLİ',
+                                                              style: TextStyle(
+                                                                color: Color(
+                                                                    0xFF6D28D9),
+                                                                fontSize: 9.2,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w800,
+                                                              ),
+                                                            ),
+                                                          )
+                                                        : (ogr.adim >= 4
+                                                            ? Container(
+                                                                alignment:
+                                                                    Alignment
+                                                                        .center,
+                                                                decoration:
+                                                                    BoxDecoration(
+                                                                  color: const Color(
+                                                                      0xFFCCFBF1),
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              7),
+                                                                ),
+                                                                child:
+                                                                    const Text(
+                                                                  '✓ TAMAM',
+                                                                  style:
+                                                                      TextStyle(
+                                                                    color: Color(
+                                                                        0xFF0F766E),
+                                                                    fontSize:
+                                                                        9.2,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w800,
+                                                                  ),
+                                                                ),
+                                                              )
+                                                            : ElevatedButton(
+                                                                style:
+                                                                    ElevatedButton
+                                                                        .styleFrom(
+                                                                  backgroundColor: sabahIndiKilitli
+                                                                      ? Colors
+                                                                          .grey
+                                                                          .shade400
+                                                                      : (ogr.adim %
+                                                                                  2 ==
+                                                                              0)
+                                                                          ? Colors
+                                                                              .green
+                                                                              .shade700
+                                                                          : Colors
+                                                                              .blue
+                                                                              .shade700,
+                                                                  disabledBackgroundColor:
+                                                                      Colors
+                                                                          .grey
+                                                                          .shade300,
+                                                                  disabledForegroundColor:
+                                                                      Colors
+                                                                          .grey
+                                                                          .shade700,
+                                                                  foregroundColor:
+                                                                      Colors
+                                                                          .white,
+                                                                  elevation: 0,
+                                                                  padding: const EdgeInsets
+                                                                      .symmetric(
+                                                                      horizontal:
+                                                                          4),
+                                                                  shape:
+                                                                      RoundedRectangleBorder(
+                                                                    borderRadius:
+                                                                        BorderRadius.circular(
+                                                                            7),
+                                                                  ),
+                                                                ),
+                                                                onPressed: (islemYapiliyor ||
+                                                                        sabahIndiKilitli)
+                                                                    ? null
+                                                                    : () {
+                                                                        _yokSeti(
+                                                                                normPlaka)
+                                                                            .remove(ogr.id);
+                                                                        adimiIlerlet(
+                                                                          ogr,
+                                                                          plaka,
+                                                                        );
+                                                                      },
+                                                                child: Text(
+                                                                  sabahIndiKilitli
+                                                                      ? '🔒 2. İndi'
+                                                                      : _siradakiButonMetni(
+                                                                          ogr.adim,
+                                                                        ),
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style:
+                                                                      const TextStyle(
+                                                                    fontSize:
+                                                                        9.0,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w800,
+                                                                  ),
+                                                                ),
+                                                              ))),
+                                              ),
+                                              // SABİT 24px İNCE ⋮ MENÜ SÜTUNU (İzinli, Ara, Sıfırla)
+                                              SizedBox(
+                                                width: 24,
+                                                height: 28,
+                                                child: InkWell(
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  onTap: () =>
+                                                      _ogrenciAksiyonMenusuAc(
+                                                    ogr,
+                                                    baskaServisteMi
+                                                        ? buOgrencininPlakasi
+                                                        : plaka,
                                                   ),
-                                                );
-                                              },
-                                            )
-                                          else if (ogr.adim >= 4)
-                                            const Text(
-                                              'TAMAM',
-                                              style: TextStyle(
-                                                color: Colors.teal,
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.bold,
+                                                  child: Icon(
+                                                    Icons.more_vert_rounded,
+                                                    size: 18,
+                                                    color: ogr.izinli.isNotEmpty
+                                                        ? Colors.deepPurple
+                                                        : const Color(
+                                                            0xFF64748B),
+                                                  ),
+                                                ),
                                               ),
-                                            ),
-                                          IconButton(
-                                            icon: Icon(
-                                              Icons.event_busy_rounded,
-                                              size: 17,
-                                              color: ogr.izinli.isNotEmpty
-                                                  ? Colors.deepPurple
-                                                  : Colors.blueGrey,
-                                            ),
-                                            tooltip: 'İzinli İşaretle',
-                                            onPressed: islemYapiliyor
-                                                ? null
-                                                : () => izinliPenceresiAc(
-                                                    ogr, plaka),
-                                          ),
-                                          if (ogr.adim > 0)
-                                            IconButton(
-                                              icon: const Icon(
-                                                Icons.undo_rounded,
-                                                size: 16,
-                                                color: Colors.grey,
-                                              ),
-                                              tooltip: 'Sıfırla',
-                                              onPressed: islemYapiliyor
-                                                  ? null
-                                                  : () =>
-                                                      adimiSifirla(ogr, plaka),
-                                            ),
-                                        ],
-                                        IconButton(
-                                          icon: const Icon(Icons.phone,
-                                              color: Colors.teal, size: 18),
-                                          tooltip: 'Ara',
-                                          onPressed: () => akilliAramaPenceresi(
-                                            context,
-                                            ogr.adSoyad,
-                                            ogr.veliTel,
-                                            ogr.ogrenciTel,
+                                            ],
                                           ),
                                         ),
-                                      ],
-                                    ),
-                                  ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );
                           },
                         ),
                 ),
-                arslanogluGroupFooter(),
               ],
             ),
     );
   }
 
-  Widget _sayacKutusu(String baslik, int sayi, Color renk) {
+  Color _kartDurumCizgiRengi(Ogrenci ogr, {bool yokSecili = false}) {
+    if (yokSecili || ogr.durum == 'gelmedi' || ogr.durum == 'aksam_gelmedi') {
+      return const Color(0xFFDC2626);
+    }
+    if (ogr.izinli.isNotEmpty) return const Color(0xFF7C3AED);
+    if (ogr.adim == 1) return const Color(0xFF0284C7);
+    if (ogr.adim == 2) return const Color(0xFFD97706);
+    if (ogr.adim == 3) return const Color(0xFF15803D);
+    if (ogr.adim >= 4) return const Color(0xFF0F766E);
+    return const Color(0xFF94A3B8);
+  }
+
+  void _ogrenciAksiyonMenusuAc(Ogrenci ogr, String plaka) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF14110F),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD4AF37),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                ogr.adSoyad,
+                style: const TextStyle(
+                  color: Color(0xFFFDE68A),
+                  fontWeight: FontWeight.w900,
+                  fontSize: 15,
+                ),
+              ),
+              Text(
+                'No: ${ogr.id} • ${ogr.sinif} • ${ogr.koyDurak}',
+                style: const TextStyle(color: Color(0xFFA8A29E), fontSize: 11),
+              ),
+              const SizedBox(height: 14),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                tileColor: Colors.white.withAlpha(12),
+                leading: const Icon(Icons.event_busy_rounded,
+                    color: Colors.purpleAccent),
+                title: Text(
+                  ogr.izinli.isNotEmpty
+                      ? 'İzin Durumunu Düzenle / Kaldır'
+                      : 'İzinli İşaretle',
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  if (!islemYapiliyor) izinliPenceresiAc(ogr, plaka);
+                },
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                tileColor: Colors.white.withAlpha(12),
+                leading:
+                    const Icon(Icons.phone_rounded, color: Colors.tealAccent),
+                title: const Text(
+                  'Veli / Öğrenci Ara',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  akilliAramaPenceresi(
+                    context,
+                    ogr.adSoyad,
+                    ogr.veliTel,
+                    ogr.ogrenciTel,
+                  );
+                },
+              ),
+              if (ogr.adim > 0) ...[
+                const SizedBox(height: 8),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  tileColor: Colors.white.withAlpha(12),
+                  leading: const Icon(Icons.undo_rounded,
+                      color: Colors.orangeAccent),
+                  title: const Text(
+                    'Bugünkü Adımı Sıfırla',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    if (!islemYapiliyor) adimiSifirla(ogr, plaka);
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _goreveBaslaGonder() async {
+    if (token == null || islemYapiliyor) return;
+    setState(() => islemYapiliyor = true);
+    final res = await apiPost({
+      'token': token,
+      'plaka': '-',
+      'koy': 'Okul Girişi',
+      'adSoyad': seciliOgretmen?.adSoyad ?? 'Nöbetçi',
+      'sinif': '-',
+      'islem': 'OGRETMEN_GOREVE_BASLADI',
+      'yontem': 'Öğretmen Butonu',
+      'ogretmen': seciliOgretmen?.adSoyad ?? 'Nöbetçi',
+    });
+    if (!mounted) return;
+    setState(() => islemYapiliyor = false);
+    if (res['basarili'] == true) {
+      final now = DateTime.now();
+      final s = (res['saat'] != null && res['saat'].toString().isNotEmpty)
+          ? res['saat'].toString()
+          : '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+      setState(() {
+        gorevBasladi = true;
+        gorevSaati = s;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Colors.green,
+          content: Text('Göreve başlama bildirimi müdüre iletildi!'),
+        ),
+      );
+    } else if (res['yetkisiz'] == true) {
+      await _yetkisizKontrol(res);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade900,
+          content: Text((res['hata'] ?? 'Bildirim gönderilemedi.').toString()),
+        ),
+      );
+    }
+  }
+
+  Widget _ustDeriPanel({
+    required ServisHatti? aktifServis,
+    required int binenSayisi,
+    required int inenSayisi,
+    required int eveUlasanSayisi,
+    required int beklenenSayisi,
+  }) {
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+      child: Container(
+        decoration: siyahDeriDekorasyon(
+          borderRadius:
+              const BorderRadius.vertical(bottom: Radius.circular(18)),
+          border: const Border(
+            bottom: BorderSide(color: Color(0xAAD4AF37), width: 1.5),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withAlpha(65),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: CustomPaint(
+          painter: const _SiyahDeriDokusuPainter(),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 10, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Üst Satır: HD Arslanoğlu Logosu + Nöbetçi + PDF / Yenile / Çıkış
+                  Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0xFFD4AF37),
+                            width: 1.4,
+                          ),
+                        ),
+                        child: ClipOval(
+                          child: Image.asset(
+                            'assets/arslanoglu_logo.jpg',
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'ARSLANOĞLU SERVİS',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Color(0xFFFDE68A),
+                                fontWeight: FontWeight.w900,
+                                fontSize: 11.5,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: gorevBasladi
+                                        ? const Color(0xFF4ADE80)
+                                        : const Color(0xFFF59E0B),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    gorevBasladi
+                                        ? '${seciliOgretmen?.adSoyad ?? 'Nöbetçi'} ($gorevSaati)'
+                                        : '${seciliOgretmen?.adSoyad ?? 'Nöbetçi'} • Görev Bekliyor',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 9.8,
+                                      color: Color(0xFFA8A29E),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!gorevBasladi)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: islemYapiliyor ? null : _goreveBaslaGonder,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 5),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFFD4AF37),
+                                    Color(0xFFB8922A),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'Göreve Başla',
+                                style: TextStyle(
+                                  color: Color(0xFF0C0A09),
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_bekleyenTopluKayitlar.isNotEmpty ||
+                          _topluGonderiliyor)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.shade700,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(
+                                  width: 10,
+                                  height: 10,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                if (_bekleyenTopluKayitlar.isNotEmpty) ...[
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${_bekleyenTopluKayitlar.length}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        )
+                      else if (_senkronBasariliRozet)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 4),
+                          child: Icon(
+                            Icons.cloud_done_rounded,
+                            color: Color(0xFF4ADE80),
+                            size: 17,
+                          ),
+                        ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Resmi MEB PDF Raporları',
+                        onSelected: (secim) {
+                          if (token == null) return;
+                          if (secim == 'gunluk') {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                    'Resmi MEB İmzalı Günlük PDF Hazırlanıyor...'),
+                              ),
+                            );
+                            linkAc(
+                              context,
+                              '$googleTabloWebhookUrl?islem=pdf_indir&token=$token',
+                            );
+                          } else if (secim == 'puantaj') {
+                            final tr = DateTime.now()
+                                .toUtc()
+                                .add(const Duration(hours: 3));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                    'MEB Aylık Servis Puantaj PDF Hazırlanıyor...'),
+                              ),
+                            );
+                            linkAc(
+                              context,
+                              '$googleTabloWebhookUrl?islem=aylik_puantaj_pdf&yil=${tr.year}&ay=${tr.month}&token=$token',
+                            );
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: 'gunluk',
+                            child: Text('📄 Günlük Resmi Yoklama PDF'),
+                          ),
+                          PopupMenuItem(
+                            value: 'puantaj',
+                            child: Text('🏛️ MEB Aylık Servis Puantaj PDF'),
+                          ),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFD4AF37), Color(0xFFB8922A)],
+                            ),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: const Text(
+                            'PDF',
+                            style: TextStyle(
+                              color: Color(0xFF0C0A09),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: yukleniyor ? null : () => verileriYenile(),
+                        child: const Padding(
+                          padding: EdgeInsets.all(5),
+                          child: Icon(Icons.refresh_rounded,
+                              color: Color(0xFFE5C158), size: 19),
+                        ),
+                      ),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: ogretmenCikisYap,
+                        child: const Padding(
+                          padding: EdgeInsets.all(5),
+                          child: Icon(Icons.logout_rounded,
+                              color: Color(0xFFA8A29E), size: 18),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (servisler.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    // Plaka Seçici Kapsüller (Siyah Deri Üst Panel İçinde)
+                    SizedBox(
+                      height: 28,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: servisler.length,
+                        itemBuilder: (context, index) {
+                          final seciliMi = index == seciliServisIndex;
+                          final s = servisler[index];
+                          final sDur =
+                              servisDurumlari[normalizePlaka(s.plaka)] ?? {};
+                          final sayimBekliyor =
+                              (sDur['soforSayimSaat'] ?? '').isNotEmpty &&
+                                  (sDur['aksamHareket'] ?? '').isEmpty;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  seciliServisIndex = index;
+                                  genelAramaController.clear();
+                                  aramaKelimesi = '';
+                                });
+                                if (_listeScrollController.hasClients) {
+                                  _listeScrollController.jumpTo(0);
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 11, vertical: 4),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(99),
+                                  gradient: seciliMi
+                                      ? const LinearGradient(
+                                          colors: [
+                                            Color(0xFFD4AF37),
+                                            Color(0xFFB8922A),
+                                          ],
+                                        )
+                                      : null,
+                                  color: seciliMi
+                                      ? null
+                                      : (sayimBekliyor
+                                          ? const Color(0x33F59E0B)
+                                          : Colors.white.withAlpha(15)),
+                                  border: Border.all(
+                                    color: seciliMi
+                                        ? const Color(0xFFFDE68A)
+                                        : (sayimBekliyor
+                                            ? const Color(0xFFF59E0B)
+                                            : Colors.white.withAlpha(38)),
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${sayimBekliyor ? '✋ ' : ''}${s.plaka}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 10.2,
+                                    color: seciliMi
+                                        ? const Color(0xFF0C0A09)
+                                        : const Color(0xFFE7E5E4),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                  if (aktifServis != null) ...[
+                    const SizedBox(height: 8),
+                    // Modern Küçültülmüş 4'lü Gösterge Şeridi
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 5, horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(13),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0x52D4AF37),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          _sayacKutusu('Serviste', binenSayisi,
+                              const Color(0xFF4ADE80),
+                              ayirici: true),
+                          _sayacKutusu(
+                              'Okulda', inenSayisi, const Color(0xFF60A5FA),
+                              ayirici: true),
+                          _sayacKutusu(
+                              'Eve', eveUlasanSayisi, const Color(0xFF2DD4BF),
+                              ayirici: true),
+                          _sayacKutusu('Bekleyen', beklenenSayisi,
+                              const Color(0xFFFACC15),
+                              ayirici: false),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sayacKutusu(
+    String baslik,
+    int sayi,
+    Color renk, {
+    bool ayirici = false,
+  }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        decoration: BoxDecoration(
-          color: renk.withAlpha(26),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: renk.withAlpha(77)),
-        ),
+        decoration: ayirici
+            ? BoxDecoration(
+                border: Border(
+                  right: BorderSide(color: Colors.white.withAlpha(26), width: 1),
+                ),
+              )
+            : null,
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               '$sayi',
               style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
+                fontSize: 12.5,
+                height: 1.05,
+                fontWeight: FontWeight.w900,
                 color: renk,
               ),
             ),
+            const SizedBox(height: 1),
             Text(
               baslik,
-              style: TextStyle(
-                fontSize: 9,
-                fontWeight: FontWeight.w600,
-                color: renk,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 8.5,
+                height: 1.05,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFFA8A29E),
               ),
             ),
           ],
@@ -7692,8 +8250,11 @@ class _ServisQrTarayiciEkraniState extends State<ServisQrTarayiciEkrani> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0A2E26),
-        foregroundColor: Colors.white,
+        backgroundColor: const Color(0xFF0D0B0A),
+        foregroundColor: const Color(0xFFFDE68A),
+        shape: const Border(
+          bottom: BorderSide(color: Color(0x8CD4AF37), width: 1.2),
+        ),
         title: Text(
           widget.sabahMi
               ? 'Sabah QR Tarama (${widget.beklenenPlaka})'
@@ -7937,59 +8498,46 @@ Widget mebLogoRozeti() {
 Widget arslanogluGroupFooter() {
   return Container(
     width: double.infinity,
-    padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 16),
+    padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 14),
     decoration: BoxDecoration(
-      color: const Color(0xFF111418),
+      color: const Color(0xFF0D0B0A),
       border: Border(
-        top: BorderSide(color: const Color(0xFFD4AF37).withAlpha(128)),
+        top: BorderSide(color: const Color(0xFFD4AF37).withAlpha(115)),
       ),
     ),
     child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Container(
-          width: 22,
-          height: 22,
+          width: 20,
+          height: 20,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFD4AF37), width: 1.2),
-            color: Colors.black,
+            border: Border.all(color: const Color(0xFFD4AF37), width: 1.1),
           ),
-          child: const Center(
-            child: Icon(Icons.shield, color: Color(0xFFD4AF37), size: 13),
+          child: ClipOval(
+            child: Image.asset(
+              'assets/arslanoglu_logo.jpg',
+              fit: BoxFit.cover,
+            ),
           ),
         ),
-        const SizedBox(width: 8),
-        const Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'ARSLANOĞLU',
-              style: TextStyle(
-                color: Color(0xFFD4AF37),
-                fontWeight: FontWeight.w900,
-                fontSize: 10,
-                letterSpacing: 2.0,
-              ),
-            ),
-            Text(
-              'G R O U P',
-              style: TextStyle(
-                color: Color(0xFFE5C158),
-                fontWeight: FontWeight.bold,
-                fontSize: 6.5,
-                letterSpacing: 3.5,
-              ),
-            ),
-          ],
+        const SizedBox(width: 7),
+        const Text(
+          'ARSLANOĞLU GROUP',
+          style: TextStyle(
+            color: Color(0xFFD4AF37),
+            fontWeight: FontWeight.w900,
+            fontSize: 9.5,
+            letterSpacing: 1.6,
+          ),
         ),
-        const SizedBox(width: 12),
-        Container(height: 14, width: 1, color: Colors.white24),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
+        Container(height: 11, width: 1, color: Colors.white24),
+        const SizedBox(width: 10),
         Text(
-          'Yazılım & Servis Teknolojileri',
-          style: TextStyle(fontSize: 10, color: Colors.grey.shade400),
+          'Yazılım & Yönetim',
+          style: TextStyle(fontSize: 9.5, color: Colors.grey.shade400),
         ),
       ],
     ),
